@@ -1,0 +1,12 @@
+/dist/
+*.host
+*.zip
+*.log
+*.cookie
+*.cookies
+session.json
+.env
+.env.*
+!.env.example
+__pycache__/
+.DS_Store

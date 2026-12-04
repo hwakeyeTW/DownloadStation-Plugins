@@ -1,0 +1,144 @@
+Gofile Guest v0.3.0 compatibility build - local verification
+PHP 8.4 CLI; API and transfer responses mocked; no live Gofile or DSM.
+PHP 8.4.24 (cli) (built: Jul 31 2026 05:11:11) (NTS)
+No syntax errors detected in host.php
+PASS: single file Unicode
+PASS: create one guest
+PASS: bounded listing
+PASS: guest headers not personal token
+PASS: website header
+PASS: independent SHA-256 test vector
+PASS: 4 hour rotation
+PASS: session file permission
+PASS: cookie exact host path secure and permissions
+PASS: reuse guest across tasks
+PASS: unique cookie files
+PASS: no account verification network
+PASS: single child folder
+PASS: pagination rejected
+PASS: multi child rejected
+PASS: private folder rejected
+PASS: nested folder rejected
+PASS: invalid input rejected
+PASS: invalid input rejected
+PASS: invalid input rejected
+PASS: invalid input rejected
+PASS: invalid input rejected
+PASS: invalid input rejected
+PASS: untrusted link rejected
+PASS: untrusted link rejected
+PASS: untrusted link rejected
+PASS: untrusted link rejected
+PASS: untrusted link rejected
+PASS: untrusted link rejected
+PASS: reject error-notFound without retry
+PASS: reject error-notPremium without retry
+PASS: reject error-passwordRequired without retry
+PASS: reject error-notOwner without retry
+PASS: stop on rate limit
+PASS: 900 second cooldown
+PASS: after cooldown same guest
+PASS: network error at creation
+PASS: failed creation cooldown
+PASS: reject non-guest response
+PASS: reject unsafe token
+PASS: network error at listing
+PASS: dispatch probe is local only
+PASS: entry markers
+PASS: actual supplied share format accepted in fixture
+PASS: unsupported folder stage
+PASS: runtime exception mapped to error
+PASS: exception content excluded from diagnostic
+PASS: v022 dispatch probe distinct, local only
+PASS: local prerequisites pass
+PASS: local extensions missing
+PASS: local storage failure
+PASS: real temporary write, lock, read, cleanup
+PASS: real storage check fails safely
+PASS: diagnostic success hands off only public HTML marker, no cookie
+PASS: diagnostic cookie cleaned and guest retained
+PASS: diagnostic filename has no token or payload filename
+PASS: diagnostic maps explicit server rejection without retry
+PASS: diagnostic does not echo unknown remote status
+PASS: diagnostic maps request failure
+PASS: diagnostic handles exception without leaking message
+PASS: diagnostic guest initialization failure
+PASS: diagnostic respects existing cooldown
+PASS: no diagnostic carrier for foreign input
+PASS: optional native INFO_NAME handoff
+PASS: local report success and no account/cookie/network calls
+PASS: local report missing extensions
+PASS: local failure is distinct without guest calls
+PASS: directory-only fallback probe
+PASS: directory-only failure
+PASS: literal /tmp fallback probe
+PASS: failed temp directory or fallback reported
+PASS: independent /tmp diagnostic reports success
+PASS: canonical path alias distinguished if tempnam normalizes
+PASS: local report rejects foreign URL
+PASS: probe uses exactly the cookie file and URL handed to DSM
+PASS: large file range validated
+PASS: reject TRANSFER_REDIRECT and remove rejected cookie
+PASS: reject TRANSFER_ACCESS_REJECTED and remove rejected cookie
+PASS: reject TRANSFER_NOT_BINARY and remove rejected cookie
+PASS: reject TRANSFER_NOT_BINARY and remove rejected cookie
+PASS: reject TRANSFER_SIZE_MISMATCH and remove rejected cookie
+PASS: reject TRANSFER_SIZE_MISMATCH and remove rejected cookie
+PASS: reject TRANSFER_SIZE_MISMATCH and remove rejected cookie
+PASS: reject TRANSFER_EMPTY and remove rejected cookie
+PASS: reject TRANSFER_TRANSPORT_FAILED and remove rejected cookie
+PASS: reject TRANSFER_NOT_BINARY and remove rejected cookie
+PASS: reject TRANSFER_SIZE_MISMATCH and remove rejected cookie
+PASS: reject TRANSFER_TRANSPORT_FAILED and remove rejected cookie
+PASS: range ignored: exact full length plus deliberate body abort
+PASS: missing expected size fails closed before transfer
+PASS: GUI diagnostic includes redirect and size, never cookie
+PASS: transfer rate limit stops
+PASS: transfer rate limit cooldown, no new guest
+PASS: retired echo or old cleanup URL rejected
+PASS: retired echo or old cleanup URL rejected
+PASS: retired echo or old cleanup URL rejected
+PASS: retired echo or old cleanup URL rejected
+PASS: retired echo or old cleanup URL rejected
+PASS: retired echo or old cleanup URL rejected
+PASS: retired echo or old cleanup URL rejected
+PASS: unapproved or ambiguous mode rejected before network
+PASS: unapproved or ambiguous mode rejected before network
+PASS: unapproved or ambiguous mode rejected before network
+PASS: explicit group handoff; preflight remains private
+PASS: explicit public handoff; reuse guest and private preflight
+PASS: cached session never broadened
+PASS: host-only root-path guest cookie, no supplied account credentials
+PASS: credential never placed in download URL
+PASS: public mode failure deletes private preflight jar
+PASS: permission change failure stops and cleans up
+PASS: ordinary URL uses install-selected compatibility with private preflight
+PASS: normal URL reuses private cached guest
+PASS: diagnostics never broaden or hand off token
+PASS: explicit cleanup removes only own regular versioned handoff jars
+PASS: cleanup preserves state, old version jars, symlinks and unrelated data
+PASS: cleanup requires exact synthetic URL
+PASS: cleanup requires exact synthetic URL
+PASS: cleanup requires exact synthetic URL
+118 checks passed
+PASS: production state base explicitly /tmp, independent of TMPDIR
+PASS: isolated real private directory and IO check
+PASS: private directory mode and probe cleanup
+PASS: incorrect directory mode refused, plain /tmp still usable
+PASS: existing unsafe directory not silently changed
+PASS: symlink directory refused
+PASS: missing base fails closed
+PASS: no leftovers in isolated test directory
+8 native storage checks passed
+PASS: legacy default differs from /tmp
+PASS: legacy default cannot provide file in requested base
+Legacy tempnam result: false
+PASS: new base ignores invalid PHP default
+PASS: production local diagnostic succeeds under non-root
+PASS: production private directory owner and mode
+PASS: mock API diagnostic reaches handoff
+PASS: private guest state retained and diagnostic cookie removed
+PASS: normal mock handoff reuses guest without creating account
+PASS: production compatibility cookie mode and top-level /tmp path
+9 DSM6 reproduction checks passed
+TOTAL: 135 checks passed (118 PHP + 8 native storage + 9 non-root).

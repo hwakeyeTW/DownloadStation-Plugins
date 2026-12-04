@@ -1,0 +1,10 @@
+{
+  "name": "gofile",
+  "hostprefix": "gofile.io,www.gofile.io",
+  "displayname": "Gofile.io (Guest DSM6 0644 Compatibility)",
+  "version": "0.3.0",
+  "authentication": "no",
+  "module": "host.php",
+  "class": "SynoFileHostingGofile",
+  "description": "Guest only. 0644 handoff cookie readable by local users; install only on trusted NAS."
+}
