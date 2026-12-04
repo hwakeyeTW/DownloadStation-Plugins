@@ -2,13 +2,13 @@
 
 Synology Download Station 第三方檔案空間服務外掛集合。以個別 `.host` 模組提供公開分享檔案下載，優先使用 Download Station 原生下載引擎，不要求安裝 Docker、SSH 或額外套件。
 
-> 初始來源基線 v0.3.0。各站點獨立版本與發布；Gofile v0.3.0 仍待 NAS 實機完整驗證，Tag／Release 尚待發布。
+> Gofile v0.3.0 已由 Owner 回報可直接使用（2026-12-05）。各站點獨立版本與發布；實機確認範圍與待驗證項目見相容性紀錄，發布狀態以 GitHub Releases 為準。
 
 ## 外掛清單
 
 | 外掛 | 版本 | 目前支援 | 驗證狀態 |
 | --- | --- | --- | --- |
-| [Gofile](plugins/gofile/README.md) | 0.3.0 | Guest 公開單檔分享、原始網址、下載預檢 | 0.2.8 的 0644 流程已由 Owner 實機回報可正常下載；0.3.0 尚未實機驗證 |
+| [Gofile](plugins/gofile/README.md) | 0.3.0 | Guest 公開單檔分享、原始網址、下載預檢 | Owner 回報 v0.3.0 可直接使用；完整性、續傳與長時間傳輸未個別確證 |
 | [MEGA](docs/research/mega.md) | 未實作 | 可行性研究 | 不提供可安裝外掛 |
 
 ## 相容性與安裝
@@ -39,7 +39,7 @@ Windows 可用 `py tools/build.py gofile`。輸出 `dist/gofile.host`，以及�
 
 ## Roadmap
 
-1. Gofile：0.3.0 實機驗證、下載完整性及續傳；再簡化診斷路徑。
+1. Gofile：v0.3.0 基本實機使用已確認；補足下載完整性、長時間傳輸及續傳驗證，再簡化診斷路徑。
 2. Gofile：單一分享多檔案及巢狀資料夾的任務建立可行性；密碼保護分享。
 3. MEGA：調查 DSM 原生支援、公開分享連結傳輸與解密，以及 `.host` 能力邊界；先研究再實作。
 4. 其他站點：按需求與穩定性選擇，遵循服務的存取及流量限制。
