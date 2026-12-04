@@ -46,6 +46,8 @@ Windows 可用 `py tools/build.py gofile`。輸出 `dist/gofile.host`，以及�
 
 ## 授權與發布
 
-本 Repository 為 Owner 指定的 Public Repo；授權尚未決定，未宣告開源授權。第三方來源、授權及服務條款尚待完整審查；正式發行前應完成確認。不得提交真實 Cookie、Token、下載分享網址、私有檔案或未授權內容。
+本專案可授權之原始碼及文件採用 [MIT License](LICENSE)，著作權聲明為 Copyright (c) 2026 hwakeyeTW。第三方來源及其授權聲明見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 與 [來源紀錄](docs/provenance.md)。第三方程式、商標、網站服務及分享內容不因本專案的 MIT 授權而取得額外權利；仍須遵守其各自授權與服務條款。
+
+目前外掛無外部 PHP 套件依賴，封裝工具僅使用 Python 標準函式庫。新增站點或第三方程式碼時應確認授權相容性及必要聲明，發行 `.host` 時應隨發行物提供適用的 LICENSE 與第三方授權聲明。不得提交真實 Cookie、Token、下載分享網址、私有檔案或未授權內容。
 
 官方參考：[Synology File Hosting Module Developer Guide](https://global.download.synology.com/download/Document/Software/DeveloperGuide/Package/DownloadStation/All/enu/Developer_Guide_to_File_Hosting_Module.pdf)、[MEGA SDK](https://github.com/meganz/sdk)。

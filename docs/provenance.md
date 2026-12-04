@@ -10,4 +10,8 @@
 
 重新封裝會變更 archive metadata／壓縮位元組，不應宣稱新 archive 與原版 SHA-256 相同；應比較其中核心檔案。三份舊測試中真實分享 ID 已替換為合成 ID；原有 README 與歷史本地測試紀錄保留，新增 README、治理文件與封裝工具。歷史版本與實機附件不納入初始 Git tree。
 
-Gofile 的 Guest 流程參考社群觀察（先前研究包含 https://github.com/martadams89/gofile-dl ），不是 Gofile 官方長期相容 API。尚未進行第三方授權／協定條款完整審查；不先指定公開授權或進行公開發布。
+Gofile 的 Guest 流程參考社群觀察（先前研究包含 https://github.com/martadams89/gofile-dl ），不是 Gofile 官方長期相容 API。初始匯入時尚未進行第三方授權／協定條款完整審查，當時未指定公開授權。
+
+## 授權決策（2026-12-05）
+
+Owner 選擇以 MIT 授權公開本專案可授權的原始碼及文件，見 [LICENSE](../LICENSE) 及 [ADR-003](decisions/003-mit-license.md)。本次檢查確認目前 PHP 模組未引入外部 PHP 套件、測試僅載入本專案 host.php、封裝工具使用 Python 標準函式庫。社群研究參考 gofile-dl 的 LICENSE 已核對為 MIT，原始聲明保留於 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。本次為相依項及已知來源的範圍檢查，不等同完整逐行來源比對或第三方服務條款法律審查。
