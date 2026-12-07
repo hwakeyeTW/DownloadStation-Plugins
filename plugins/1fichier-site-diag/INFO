@@ -1,8 +1,8 @@
 {
   "name": "1fichier-site-diag",
   "hostprefix": "1fichier.com",
-  "displayname": "1fichier M0 A2 Site Diagnostic R2",
-  "version": "0.0.2",
+  "displayname": "1fichier M0 A2 Site Diagnostic R3",
+  "version": "0.0.3",
   "authentication": "no",
   "module": "host.php",
   "class": "Syno1FichierSiteDiag",

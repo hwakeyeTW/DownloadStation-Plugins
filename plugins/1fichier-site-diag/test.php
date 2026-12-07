@@ -72,6 +72,40 @@ $h=tlsSite(array(response($meta.$form),$e60));$r=$h->GetDownloadInfo();check(dia
 $h=tlsSite(array(array('error'=>'CURL_ERRNO_60','http'=>200,'verify'=>20)));$r=$h->GetDownloadInfo();check(diag($r,'TLS_DEFAULT')&&count($h->calls)===1,'no fallback after any HTTP response');
 $h=tlsSite(array(array('error'=>'CURL_ERRNO_6','http'=>0)));check(diag($h->GetDownloadInfo(),'CURL_ERRNO_6')&&count($h->calls)===1,'no fallback for DNS failure');
 $h=tlsSite(array($e60,new RuntimeException('SECRET')));$r=$h->GetDownloadInfo();check(diag($r,'RUNTIME_ERROR')&&strpos($r['filename'],'SECRET')===false&&!file_exists($h->calls[1]['ca']),'exception path removes CA without leaking details');
+// R3: same-share action without af, and bounded structural stop evidence.
+foreach(array('https://1fichier.com/?AbCd123456','/?AbCd123456','?AbCd123456') as $a){
+    $h=site(array(response($meta.str_replace('action=""','action="'.$a.'"',$form)),response($anchor)));$r=$h->GetDownloadInfo();
+    check($r['downloadurl']===$link&&count($h->calls)===2&&$h->calls[1][0]==='https://1fichier.com/?AbCd123456&af=12345'&&in_array('FORM_ACTION_NO_AF',$h->events,true),'canonical action for same share accepted, POST preserves original af');
+}
+foreach(array('https://1fichier.com/?Other12345'=>'ACTION_OTHER_ID','/?AbCd123456&lg=en'=>'ACTION_SAME_ID_PARAMS','/?AbCd123456&af=54321'=>'ACTION_SAME_ID_PARAMS','https://evil.test/?AbCd123456'=>'ACTION_ABS_OTHER','//evil.test/?AbCd123456'=>'ACTION_ABS_OTHER','/'=>'ACTION_ROOT','/?AbCd123456#fragment'=>'ACTION_OTHER') as $a=>$reason){
+    $h=site(array(response($meta.str_replace('action=""','action="'.htmlspecialchars($a,ENT_QUOTES,'UTF-8').'"',$form))));$r=$h->GetDownloadInfo();
+    check(diag($r,'UNKNOWN_FORM')&&diag($r,$reason)&&count($h->calls)===1,'reject unapproved action and classify: '.$reason);
+}
+foreach(array(
+    array('<p>No form</p>','P0-O0-F0-NO_FORM'),
+    array('<form method="post">','P0-O1-F0-UNCLOSED'),
+    array('<form><button>Download</button></form>','METHOD_MISSING'),
+    array('<form method="get"><button>Download</button></form>','METHOD_OTHER'),
+    array('<form method="post" method="get"><button>Download</button></form>','FORM_ATTR'),
+    array(str_replace('name="adz"','name="unknownSECRET"',$form),'HIDDEN_OTHER_C2_SU'),
+    array(str_replace('value="a.12"','value="unsafe value"',$form),'HIDDEN_VALUE'),
+    array(str_replace('value="Download"','value="Access to download"',$form),'LABEL_ACCESS'),
+    array(str_replace('value="Download"','value="privateSECRET"',$form),'LABEL_OTHER'),
+    array(str_replace('name="submit"','name="unknownSECRET"',$form),'SUBMIT_NAME'),
+    array('<form method="post"><input type="hidden" name="adz" value="a.12"></form>','NO_SUBMIT'),
+    array(str_replace('method="post"','method="post" onsubmit="privateSECRET()"',$form),'FORM_JS'),
+    array(str_replace('value="a.12"','value="a.12" disabled formaction="https://evil.test/SECRET"',$form),'CONTROL_OVERRIDE'),
+    array($form.$form,'V2-F1_OK_C2_AS-F2_OK_C2_AS')
+) as $c){
+    $h=site(array(response($meta.$c[0])));$r=$h->GetDownloadInfo();
+    check(diag($r,'A2-DIAG-R3-TLS_DEFAULT-UNKNOWN_FORM-')&&diag($r,$c[1])&&count($h->calls)===1&&strlen($r['filename'])<=240&&strpos($r['filename'],'SECRET')===false&&strpos($r['filename'],'AbCd123456')===false,'bounded private form evidence: '.$c[1]);
+}
+$h=site(array(response($meta.$form),response('<form method="post"><button>Show the download link</button></form>')));$r=$h->GetDownloadInfo();
+check(diag($r,'UNKNOWN_FORM-P1-')&&diag($r,'NO_T_C1_SB')&&count($h->calls)===2,'phase-one rejection distinguished without extra POST');
+$h=site(array(response(str_repeat('<form method="get"><button>Search</button></form>',10).'<form method="post"><input type="hidden" name="privateSECRET" value="privateTOKEN"><button>Download</button></form>')));$r=$h->GetDownloadInfo();
+check(diag($r,'O11-F11-V0-F11_HIDDEN_OTHER_C2_SUB')&&count($h->calls)===1&&strlen($r['filename'])<=240&&strpos(json_encode(array($r,$h->events)),'private')===false,'POST candidates prioritized over unrelated GET forms; no secrets');
+$h=tlsSite(array($e60,response($meta.str_replace('name="adz"','name="secretFIELD"',$form))));$r=$h->GetDownloadInfo();
+check(diag($r,'A2-DIAG-R3-TLS_R46-UNKNOWN_FORM-P0-')&&diag($r,'HIDDEN_OTHER')&&count($h->calls)===2&&!file_exists($h->calls[1]['ca']),'R46 success retained with precise form rejection and no POST');
 // Confirm framework constants rather than hard-coded fallback keys.
 define('DOWNLOAD_URL','DS_URL');define('DOWNLOAD_FILENAME','DS_FILENAME');define('DOWNLOAD_ISPARALLELDOWNLOAD','DS_PARALLEL');define('INFO_NAME','DS_NAME');
 $h=new SiteTest('https://1fichier.com/?AbCd123456','','',array('DS_NAME'=>'diag'));$h->responses=array(response($meta.$form),response($anchor));$r=$h->GetDownloadInfo();check($r['DS_URL']===$link&&$r['DS_PARALLEL']===0&&$r['DS_NAME']==='diag','uses injected DSM constant keys and host name');

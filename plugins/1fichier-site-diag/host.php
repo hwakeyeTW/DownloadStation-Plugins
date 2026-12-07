@@ -1,5 +1,5 @@
 <?php
-/** M0 A2 R2, diagnostic only; independent PHP 5.6 implementation. */
+/** M0 A2 R3, diagnostic only; independent PHP 5.6 implementation. */
 class Syno1FichierSiteDiag
 {
     const MARKER = 'https://raw.githubusercontent.com/hwakeyeTW/DownloadStation-Plugins/f6beec39ac2f2ecf4ad8d821268a1d8f340e0006/LICENSE';
@@ -12,6 +12,7 @@ class Syno1FichierSiteDiag
     private $caFile = null;
     private $tlsMode = 'DEFAULT';
     private $fallbackAttempted = false;
+    private $formEvidence = '';
     public function __construct($Url, $Username, $Password, $HostInfo) {
         $this->url=$Url; $this->hostInfo=$HostInfo;
     }
@@ -33,7 +34,13 @@ class Syno1FichierSiteDiag
     }
     private function report($s) {
         $this->stage($s);
-        return $this->handoff(self::MARKER,'A2-DIAG-TLS_'.$this->tlsMode.'-'.implode('-',array_slice($this->trace,-5)).'.txt');
+        $prefix='A2-DIAG-R3-TLS_'.$this->tlsMode.'-';
+        if (($s==='UNKNOWN_FORM' || $s==='NO_DIRECT_URL') && $this->formEvidence!=='') {
+            // Bounded fixed vocabulary only. Never expose form values, field names,
+            // labels, share IDs, URLs, or the page itself in the GUI marker.
+            $detail=$s.'-'.$this->formEvidence;
+        } else $detail=implode('-',array_slice($this->trace,-5));
+        return $this->handoff(self::MARKER,$prefix.$detail.'.txt');
     }
     private function share($url) {
         if (!is_string($url) || !preg_match('~\Ahttps://1fichier\.com/\?([a-zA-Z0-9]{6,64})(?:&af=([0-9]{1,20}))?\z~D',$url,$m)) return false;
@@ -76,40 +83,98 @@ class Syno1FichierSiteDiag
         }
         return $a;
     }
+    private function actionKind($action,$url) {
+        $prefix='https://1fichier.com';
+        if (in_array($action,array('',$url,substr($url,strlen($prefix)),substr($url,strlen($prefix.'/'))),true)) return 'SAME';
+        // Affiliate attribution is not the file identifier. A canonical action
+        // without af may identify exactly the same share. POST still uses the
+        // original validated input URL, retaining the supplied af parameter.
+        $canonical=preg_replace('/&af=[0-9]{1,20}\z/D','',$url);
+        if ($canonical!==$url && in_array($action,array($canonical,substr($canonical,strlen($prefix)),substr($canonical,strlen($prefix.'/'))),true)) return 'NO_AF';
+        // Further categories are observations only; none is accepted.
+        if ($action==='/' || $action===$prefix.'/') return 'ROOT';
+        $query=preg_replace('~\A(?:https://1fichier\.com/|/)?\?~','',$action,1,$matched);
+        if ($matched && preg_match('/\A([A-Za-z0-9]{6,64})(?:&[^#]*)?\z/D',$query,$q)) {
+            $share=$this->share($url);
+            return $q[1]===$share['id']?'SAME_ID_PARAMS':'OTHER_ID';
+        }
+        if (preg_match('~\A(?:[A-Za-z][A-Za-z0-9+.-]*:|//)~',$action)) return 'ABS_OTHER';
+        return 'OTHER';
+    }
+    private function inspectForm($f,$url,$phase) {
+        $a=$this->attrs($f[1]);
+        if ($a===false) return array('reason'=>'FORM_ATTR','rank'=>1);
+        if (!isset($a['method'])) return array('reason'=>'METHOD_MISSING','rank'=>0);
+        if (strtolower($a['method'])!=='post') return array('reason'=>'METHOD_OTHER','rank'=>0);
+        $action=$this->actionKind(isset($a['action'])?$a['action']:'',$url);
+        $reason=''; $fields=array(); $submit=false;
+        if (!in_array($action,array('SAME','NO_AF'),true)) $reason='ACTION_'.$action;
+        elseif (isset($a['onsubmit'])) $reason='FORM_JS';
+        elseif (isset($a['enctype']) && strtolower($a['enctype'])!=='application/x-www-form-urlencoded') $reason='FORM_ENCTYPE';
+        elseif (preg_match('~<(?:select|textarea|iframe|form)\b~i',$f[2])) $reason='NESTED_CONTROL';
+        $controlCount=preg_match_all('~<input\b([^>]*)>|<button\b([^>]*)>(.*?)</button\s*>~is',$f[2],$controls,PREG_SET_ORDER);
+        if ($controlCount===false) { $controlCount=0; $controls=array(); if ($reason==='') $reason='CONTROL_SCAN'; }
+        // Classify the first rejection while retaining safe structural hints
+        // for POST candidates, including rejected actions. No arbitrary strings
+        // are returned.
+        $flags=array('A'=>false,'T'=>false,'S'=>false,'K'=>false,'U'=>false,'B'=>false);
+        foreach ($controls as $c) {
+            $isButton=isset($c[3]); $x=$this->attrs($isButton?$c[2]:$c[1]);
+            if ($isButton) $flags['B']=true;
+            if ($x===false) { if ($reason==='') $reason='CONTROL_ATTR'; continue; }
+            if ($reason==='' && (isset($x['form']) || isset($x['formaction']) || isset($x['formmethod']) || isset($x['formenctype']) || isset($x['onclick']))) $reason='CONTROL_OVERRIDE';
+            if (isset($x['disabled'])) continue;
+            $type=isset($x['type'])?strtolower($x['type']):($isButton?'submit':'text');
+            $name=isset($x['name'])?$x['name']:''; $value=isset($x['value'])?$x['value']:'';
+            if ($type==='hidden') {
+                if ($name==='adz') $flags['A']=true;
+                elseif ($name==='t') $flags['T']=true;
+                else $flags['U']=true;
+            } elseif ($type==='submit') $flags['S']=true;
+            elseif ($type==='checkbox') $flags['K']=true;
+            if ($reason!=='') continue;
+            if ($type==='submit') {
+                $label=$isButton?$this->visible($c[3]):$value;
+                if (!in_array(strtolower($label),array('download','free download','show the download link','telecharger','télécharger'),true)) {
+                    $reason=strtolower($label)==='access to download'?'LABEL_ACCESS':($label===''?'LABEL_EMPTY':'LABEL_OTHER'); continue;
+                }
+                if ($submit) { $reason='MULTI_SUBMIT'; continue; }
+                if ($name!=='' && $name!=='submit') { $reason='SUBMIT_NAME'; continue; }
+                $submit=true;
+                if ($name==='submit') { if ($value==='') { $reason='SUBMIT_VALUE'; continue; } $fields[$name]=$value; }
+            } elseif ($type==='hidden') {
+                if (!in_array($name,array('adz','t'),true)) { $reason='HIDDEN_OTHER'; continue; }
+                if (!preg_match('/\A[A-Za-z0-9._-]{0,256}\z/D',$value)) { $reason='HIDDEN_VALUE'; continue; }
+                if (isset($fields[$name])) { $reason='HIDDEN_DUP'; continue; }
+                $fields[$name]=$value;
+            } elseif ($type==='checkbox') {
+                if ($name!=='save' || isset($x['checked'])) $reason='CHECKBOX_OTHER';
+            } else $reason='CONTROL_OTHER';
+        }
+        if ($reason==='' && !$submit) $reason='NO_SUBMIT';
+        if ($reason==='' && $phase!==0 && !isset($fields['t'])) $reason='NO_T';
+        if ($reason==='') $reason='OK';
+        $shape=''; foreach ($flags as $k=>$v) if ($v) $shape.=$k;
+        return array('reason'=>$reason.'_C'.min(99,$controlCount).'_'.($shape===''?'Z':$shape),
+            'rank'=>2,'fields'=>$reason==='OK'?$fields:false,'action'=>$action);
+    }
     private function form($html,$url,$phase) {
         $html=$this->markup($html);
-        if (!preg_match_all('~<form\b([^>]*)>(.*?)</form\s*>~is',$html,$forms,PREG_SET_ORDER)) return false;
-        $found=array();
-        foreach ($forms as $f) {
-            $a=$this->attrs($f[1]); if ($a===false || !isset($a['method']) || strtolower($a['method'])!=='post') continue;
-            $action=isset($a['action'])?$a['action']:'';
-            if (!in_array($action,array('',$url,substr($url,strlen('https://1fichier.com')),substr($url,strlen('https://1fichier.com/'))),true)) continue;
-            if (isset($a['onsubmit']) || (isset($a['enctype']) && strtolower($a['enctype'])!=='application/x-www-form-urlencoded')) continue;
-            if (preg_match('~<(?:select|textarea|iframe|form)\b~i',$f[2])) continue;
-            $fields=array(); $submit=false; $valid=true;
-            preg_match_all('~<input\b([^>]*)>|<button\b([^>]*)>(.*?)</button\s*>~is',$f[2],$controls,PREG_SET_ORDER);
-            foreach ($controls as $c) {
-                $isButton=isset($c[3]); $x=$this->attrs($isButton?$c[2]:$c[1]);
-                if ($x===false || isset($x['form']) || isset($x['formaction']) || isset($x['formmethod']) || isset($x['formenctype']) || isset($x['onclick'])) { $valid=false; break; }
-                if (isset($x['disabled'])) continue;
-                $type=isset($x['type'])?strtolower($x['type']):($isButton?'submit':'text');
-                $name=isset($x['name'])?$x['name']:''; $value=isset($x['value'])?$x['value']:'';
-                if ($type==='submit') {
-                    $label=$isButton?$this->visible($c[3]):$value;
-                    if (!in_array(strtolower($label),array('download','free download','show the download link','telecharger','télécharger'),true)) { $valid=false; break; }
-                    if ($submit || ($name!=='' && $name!=='submit')) { $valid=false; break; }
-                    $submit=true;
-                    if ($name==='submit') { if ($value==='') { $valid=false; break; } $fields[$name]=$value; }
-                } elseif ($type==='hidden' && in_array($name,array('adz','t'),true) && preg_match('/\A[A-Za-z0-9._-]{0,256}\z/D',$value) && !isset($fields[$name])) {
-                    $fields[$name]=$value;
-                } elseif ($type==='checkbox' && $name==='save' && !isset($x['checked'])) {
-                    continue;
-                } else { $valid=false; break; }
-            }
-            // No guessing of hidden fields or submit controls, even for historic empty POST.
-            if ($valid && $submit && ($phase===0 || isset($fields['t']))) $found[]=$fields;
+        $open=preg_match_all('~<form\b~i',$html,$unused);
+        $n=preg_match_all('~<form\b([^>]*)>(.*?)</form\s*>~is',$html,$forms,PREG_SET_ORDER);
+        $this->formEvidence='P'.$phase.'-O'.min(99,(int)$open).'-F'.min(99,(int)$n);
+        if (!$n) { $this->formEvidence.=$open?'-UNCLOSED':'-NO_FORM'; return false; }
+        $found=array(); $notes=array(0=>array(),1=>array(),2=>array());
+        foreach ($forms as $i=>$f) {
+            $r=$this->inspectForm($f,$url,$phase);
+            if (isset($r['fields']) && $r['fields']!==false) $found[]=array('fields'=>$r['fields'],'action'=>$r['action']);
+            if (count($notes[$r['rank']])<3) $notes[$r['rank']][]='F'.min(99,$i+1).'_'.$r['reason'];
         }
-        return count($found)===1?$found[0]:false;
+        $notes=array_slice(array_merge($notes[2],$notes[1],$notes[0]),0,3);
+        $this->formEvidence.='-V'.min(99,count($found)).'-'.implode('-',$notes);
+        if (count($found)!==1) return false;
+        if ($found[0]['action']==='NO_AF') $this->stage('FORM_ACTION_NO_AF');
+        return $found[0]['fields'];
     }
     private function metadata($html) {
         $name=false; $size=false;
