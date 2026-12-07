@@ -1,5 +1,5 @@
 <?php
-/** M0 A2, diagnostic only; independent PHP 5.6 implementation. */
+/** M0 A2 R2, diagnostic only; independent PHP 5.6 implementation. */
 class Syno1FichierSiteDiag
 {
     const MARKER = 'https://raw.githubusercontent.com/hwakeyeTW/DownloadStation-Plugins/f6beec39ac2f2ecf4ad8d821268a1d8f340e0006/LICENSE';
@@ -9,6 +9,9 @@ class Syno1FichierSiteDiag
     private $trace = array('MODULE_LOADED');
     private $curl = null;
     private $cookieSeen = false;
+    private $caFile = null;
+    private $tlsMode = 'DEFAULT';
+    private $fallbackAttempted = false;
     public function __construct($Url, $Username, $Password, $HostInfo) {
         $this->url=$Url; $this->hostInfo=$HostInfo;
     }
@@ -30,7 +33,7 @@ class Syno1FichierSiteDiag
     }
     private function report($s) {
         $this->stage($s);
-        return $this->handoff(self::MARKER,'A2-DIAG-'.implode('-',array_slice($this->trace,-5)).'.txt');
+        return $this->handoff(self::MARKER,'A2-DIAG-TLS_'.$this->tlsMode.'-'.implode('-',array_slice($this->trace,-5)).'.txt');
     }
     private function share($url) {
         if (!is_string($url) || !preg_match('~\Ahttps://1fichier\.com/\?([a-zA-Z0-9]{6,64})(?:&af=([0-9]{1,20}))?\z~D',$url,$m)) return false;
@@ -149,7 +152,86 @@ class Syno1FichierSiteDiag
         foreach ($ips as $ip) if (!$this->publicIp($ip)) return false;
         return $ips[0];
     }
+    // Public CA certificate, not a private key or a trust-all workaround. The DER
+    // fingerprint was independently checked against Mozilla CCADB and GlobalSign.
+    protected function rootPem() {
+        return <<<'PEM'
+-----BEGIN CERTIFICATE-----
+MIIFWjCCA0KgAwIBAgISEdK7udcjGJ5AXwqdLdDfJWfRMA0GCSqGSIb3DQEBDAUA
+MEYxCzAJBgNVBAYTAkJFMRkwFwYDVQQKExBHbG9iYWxTaWduIG52LXNhMRwwGgYD
+VQQDExNHbG9iYWxTaWduIFJvb3QgUjQ2MB4XDTE5MDMyMDAwMDAwMFoXDTQ2MDMy
+MDAwMDAwMFowRjELMAkGA1UEBhMCQkUxGTAXBgNVBAoTEEdsb2JhbFNpZ24gbnYt
+c2ExHDAaBgNVBAMTE0dsb2JhbFNpZ24gUm9vdCBSNDYwggIiMA0GCSqGSIb3DQEB
+AQUAA4ICDwAwggIKAoICAQCsrHQy6LNl5brtQyYdpokNRbopiLKkHWPd08EsCVeJ
+OaFV6Wc0dwxu5FUdUiXSE2te4R2pt32JMl8Nnp8semNgQB+msLZ4j5lUlghYruQG
+vGIFAha/r6gjA7aUD7xubMLL1aa7DOn2wQL7Id5m3RerdELv8HQvJfTqa1VbkNud
+316HCkD7rRlr+/fKYIje2sGP1q7Vf9Q8g+7XFkyDRTNrJ9CG0Bwta/OrffGFqfUo
+0q3v84RLHIf8E6M6cqJaESvWJ3En7YEtbWaBkoe0G1h6zD8K+kZPTXhc+CtI4wSE
+y132tGqzZfxCnlEmIyDLPRT5ge1lFgBPGmSXZgjPjHvjK8Cd+RTyG/FWaha/LIWF
+zXg4mutCagI0GIMXTpRW+LaCtfOW3T3zvn8gdz57GSNrLNRyc0NXfeD412lPFzYE
++cCQYDdF3uYM2HSNrpyibXRdQr4G9dlkbgIQrImwTDsHTUB+JMWKmIJ5jqSngiCN
+I/onccnfxkF0oE32kRbcRoxfKWMxWXEM2G/CtjJ9++ZdU6Z+Ffy7dXxd7Pj2Fxzs
+x2sZy/N78CsHpdlseVR2bJ0cpm4O6XkMqCNqo98bMDGfsVR7/mrLZqrcZdCinkqa
+ByFrgY/bxFn63iLABJzjqls2k+g9vXqhnQt2sQvHnf3PmKgGwvgqo6GDoLclcqUC
+4wIDAQABo0IwQDAOBgNVHQ8BAf8EBAMCAYYwDwYDVR0TAQH/BAUwAwEB/zAdBgNV
+HQ4EFgQUA1yrc4GHqMywptWU4jaWSf8FmSwwDQYJKoZIhvcNAQEMBQADggIBAHx4
+7PYCLLtbfpIrXTncvtgdokIzTfnvpCo7RGkerNlFo048p9gkUbJUHJNOxO97k4Vg
+JuoJSOD1u8fpaNK7ajFxzHmuEajwmf3lH7wvqMxX63bEIaZHU1VNaL8FpO7XJqti
+2kM3S+LGteWygxk6x9PbTZ4IevPuzz5i+6zoYMzRx6Fcg0XERczzF2sUyQQCPtIk
+pnnpHs6i58FZFZ8d4kuaPp92CC1r2LpXFNqD6v6MVenQTqnMdzGxRBF6XLE+0xRF
+FRhiJBPSy03OXIPBNvIQtQ6IbbjhVp+J3pZmOUdkLG5NrmJ7v2B0GbhWrJKsFjLt
+rWhV/pi60zTe9Mlhww6G9kuEYO4Ne7UyWHmRVSyBQ7N0H3qqJZ4d16GLuc1CLgSk
+ZoNNiTW2bKg2SnkheCLQQrzRQDGQob4Ez8pn7fXwgNNgyYMqIgXQBztSvwyeqiv5
+u+YfjyW6hY0XHgL+XVAEV8/+LbzvXMAaq7afJMbfc2hIkCwU9D9SGuTSyxTDYWnP
+4vkYxboznxSjBF25cfe1lNj2M8FawTSLfJvdkzrnE6JwYZ+vj+vYxXX4M2bUdGc6
+N3ec592kD3ZDZopD8p/7DEJ4Y9HiD2971KE9dJeFt0g5QdYg/NA6s/rob8SKunE3
+vouXsXgxT7PntgMTzlSdriVZzH81Xwj3QEUxeCp6
+-----END CERTIFICATE-----
+PEM;
+    }
+    protected function prepareRootCa() {
+        // tempnam creates the file exclusively, with mode 0600. Keep it private
+        // and local to this invocation; never change the NAS trust store.
+        $dir=realpath('/tmp');
+        if ($dir===false || !is_dir($dir) || !is_writable($dir)) return false;
+        $path=@tempnam($dir,'fichier_r46_');
+        if ($path===false) return false;
+        $pem=$this->rootPem()."\n";
+        if (dirname($path)!==$dir || is_link($path) || !is_file($path) ||
+            !@chmod($path,0600) || @file_put_contents($path,$pem)!==strlen($pem) ||
+            @hash_file('sha256',$path)!=='dcc1a6246e13880ca5b73ef547e082dd0401e4d8837b6d211be82f7be791ac65') {
+            @unlink($path); return false;
+        }
+        return $path;
+    }
+    private function closeTransport() {
+        if ($this->curl!==null) { curl_close($this->curl); $this->curl=null; }
+    }
     protected function request($url,$post=null,$metadata=false) {
+        $r=$this->requestOnce($url,$post,$metadata,$this->caFile);
+        // A single alternate trust-anchor attempt, only for the first share
+        // GET with certificate verification failure BEFORE any HTTP response.
+        // No POST replay, no retry of a quota response, no unverified TLS.
+        if ($this->fallbackAttempted || $this->caFile!==null || $post!==null || $metadata ||
+            !isset($r['error'],$r['http']) || $r['error']!=='CURL_ERRNO_60' || $r['http']!==0 || !$this->share($url)) return $r;
+        $this->fallbackAttempted=true;
+        $this->stage('TLS_DEFAULT_ERR60');
+        if (isset($r['verify']) && is_int($r['verify']) && $r['verify']>=0 && $r['verify']<=9999) $this->stage('TLS_VERIFY_'.$r['verify']);
+        $this->closeTransport();
+        $path=$this->prepareRootCa();
+        if ($path===false) { $this->tlsMode='R46_UNAVAILABLE'; return array('error'=>'TLS_CA_FILE_FAILED'); }
+        $this->caFile=$path;
+        $this->tlsMode='R46_TRY';
+        $r=$this->requestOnce($url,null,false,$this->caFile);
+        if ((isset($r['code']) && $r['code']>=100) || (isset($r['http']) && $r['http']>=100)) {
+            $this->tlsMode='R46'; $this->stage('TLS_R46_HTTP');
+        } else {
+            $this->tlsMode='R46_FAIL';
+            if (isset($r['verify']) && is_int($r['verify']) && $r['verify']>=0 && $r['verify']<=9999) $this->stage('TLS_R46_VERIFY_'.$r['verify']);
+        }
+        return $r;
+    }
+    protected function requestOnce($url,$post=null,$metadata=false,$caFile=null) {
         if (!function_exists('curl_init') || !defined('CURLOPT_RESOLVE')) return array('error'=>'CURL_UNAVAILABLE');
         if (!$this->share($url) && !($metadata && $url==='https://1fichier.com/check_links.pl')) return array('error'=>'URL_REJECTED');
         $ip=$this->resolve('1fichier.com'); if (!$ip) return array('error'=>'DNS_OR_ADDRESS_REJECTED');
@@ -170,6 +252,10 @@ class Syno1FichierSiteDiag
                 if (strlen($body)+strlen($chunk)>self::MAX_BODY) { $tooLarge=true; return 0; }
                 $body.=$chunk; return strlen($chunk);
             });
+        if ($caFile!==null) {
+            if (!defined('CURLOPT_CAINFO') || !is_readable($caFile)) return array('error'=>'TLS_CA_FILE_FAILED');
+            $opts[CURLOPT_CAINFO]=$caFile;
+        }
         if (defined('CURLOPT_PROTOCOLS') && defined('CURLPROTO_HTTPS')) $opts[CURLOPT_PROTOCOLS]=CURLPROTO_HTTPS;
         if ($post!==null) { $opts[CURLOPT_POSTFIELDS]=http_build_query($post,'','&'); $opts[CURLOPT_REFERER]=$this->url; }
         else { $opts[CURLOPT_HTTPGET]=true; }
@@ -179,7 +265,14 @@ class Syno1FichierSiteDiag
         $knownStatus=($code>=300&&$code<400)||in_array($code,array(401,403,404,410,429,503),true);
         if ($tooLarge && !$knownStatus) return array('error'=>'PAGE_TOO_LARGE');
         if ($notPage && !$knownStatus) return array('error'=>'NON_HTML_RESPONSE');
-        if ($ok===false && !(($notPage||$tooLarge)&&$knownStatus)) return array('error'=>'CURL_ERRNO_'.$errno);
+        if ($ok===false && !(($notPage||$tooLarge)&&$knownStatus)) {
+            $r=array('error'=>'CURL_ERRNO_'.$errno,'http'=>$code);
+            if ($errno===60 && defined('CURLINFO_SSL_VERIFYRESULT')) {
+                $v=curl_getinfo($this->curl,CURLINFO_SSL_VERIFYRESULT);
+                if (is_int($v)) $r['verify']=$v;
+            }
+            return $r;
+        }
         return array('code'=>$code,'body'=>$body,'location'=>isset($headers['location'])?$headers['location']:'','retry'=>isset($headers['retry-after'])?$headers['retry-after']:'','cookie'=>$cookie);
     }
     private function status($r) {
@@ -200,9 +293,12 @@ class Syno1FichierSiteDiag
         return false;
     }
     public function GetDownloadInfo() {
-        try { $r=$this->run(); } catch (Exception $e) { $r=$this->report('RUNTIME_ERROR'); }
-        if ($this->curl!==null) { curl_close($this->curl); $this->curl=null; }
-        return $r;
+        try {
+            try { return $this->run(); } catch (Exception $e) { return $this->report('RUNTIME_ERROR'); }
+        } finally {
+            $this->closeTransport();
+            if ($this->caFile!==null) { @unlink($this->caFile); $this->caFile=null; }
+        }
     }
     private function run() {
         $share=$this->share($this->url);

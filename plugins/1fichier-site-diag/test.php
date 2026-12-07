@@ -37,6 +37,41 @@ $h=new Syno1FichierSiteDiag('https://1fichier.com/?AbCd123456','','',array());if
 $h=site(array(response("\xff".$form)));check(diag($h->GetDownloadInfo(),'INVALID_PAGE_ENCODING'),'invalid encoding rejected');
 $h=site(array(response($meta.str_replace('method="post"','method="post" onsubmit="return verify();"',$form))));check(diag($h->GetDownloadInfo(),'UNKNOWN_FORM')&&count($h->calls)===1,'unknown JavaScript form submission not simulated');
 $h=site(array(response($meta.str_replace('value="Download"','value="Download" onclick="verify();"',$form))));check(diag($h->GetDownloadInfo(),'UNKNOWN_FORM')&&count($h->calls)===1,'unknown interactive button not simulated');
+// R2: simulate transport outcomes while exercising the real fallback controller,
+// private CA file creation, fingerprint validation and cleanup. No live HTTP.
+class TlsTest extends Syno1FichierSiteDiag {
+    public $responses=array(); public $calls=array(); public $events=array(); public $failCa=false; public $badPem=false;
+    protected function rootPem(){return $this->badPem?'invalid certificate':parent::rootPem();}
+    protected function prepareRootCa(){return $this->failCa?false:parent::prepareRootCa();}
+    protected function diagnostic($s){$this->events[]=$s;}
+    protected function resolve($host){return '8.8.8.8';}
+    protected function requestOnce($url,$post=null,$metadata=false,$caFile=null){
+        $this->calls[]=array('url'=>$url,'post'=>$post,'metadata'=>$metadata,'ca'=>$caFile,
+            'hash'=>$caFile===null?null:hash_file('sha256',$caFile),'mode'=>$caFile===null?null:(fileperms($caFile)&0777));
+        $r=array_shift($this->responses); if($r instanceof Exception)throw $r; return $r;
+    }
+    public function pem(){return $this->rootPem();}
+}
+function tlsSite($responses){$h=new TlsTest('https://1fichier.com/?AbCd123456&af=12345','','',array());$h->responses=$responses;return $h;}
+$e60=array('error'=>'CURL_ERRNO_60','http'=>0,'verify'=>20);
+$h=tlsSite(array(response($meta.$form),response($anchor)));$r=$h->GetDownloadInfo();
+check($r['downloadurl']===$link&&count($h->calls)===2&&$h->calls[0]['ca']===null&&$h->calls[1]['ca']===null,'default trusted transport unchanged');
+$h=tlsSite(array($e60,response($meta.$form),response($anchor)));$r=$h->GetDownloadInfo();$ca=$h->calls[1]['ca'];
+check($r['downloadurl']===$link&&count($h->calls)===3&&$h->calls[0]['ca']===null&&$ca!==null&&$h->calls[1]['post']===null&&$h->calls[2]['ca']===$ca,'one pre-HTTP TLS fallback and same CA for normal POST');
+check($h->calls[1]['hash']==='dcc1a6246e13880ca5b73ef547e082dd0401e4d8837b6d211be82f7be791ac65'&&$h->calls[1]['mode']===0600&&!file_exists($ca),'private exact PEM and cleanup on success');
+check(openssl_x509_fingerprint($h->pem(),'sha256')==='4fa3126d8d3a11d1c4855a4f807cbad6cf919d3a5a88b03bea2c6372d93c40c9','R46 DER fingerprint matches CCADB');
+$h=tlsSite(array($e60,array('error'=>'CURL_ERRNO_60','http'=>0,'verify'=>21)));$r=$h->GetDownloadInfo();
+check(diag($r,'TLS_R46_FAIL')&&diag($r,'TLS_R46_VERIFY_21')&&diag($r,'CURL_ERRNO_60')&&count($h->calls)===2&&!file_exists($h->calls[1]['ca']),'alternate TLS failure stops and cleans up');
+$h=tlsSite(array($e60,response('unknown markup')));$r=$h->GetDownloadInfo();
+check(diag($r,'TLS_R46-')&&diag($r,'UNKNOWN_FORM')&&count($h->calls)===2&&!file_exists($h->calls[1]['ca']),'alternate HTTP success identified even when parser stops');
+$h=tlsSite(array($e60,response('',429,'','120')));$r=$h->GetDownloadInfo();
+check(diag($r,'TLS_R46-')&&diag($r,'WAIT_REQUIRED_S120')&&count($h->calls)===2,'no further request after real wait');
+$h=tlsSite(array($e60));$h->failCa=true;$r=$h->GetDownloadInfo();check(diag($r,'TLS_CA_FILE_FAILED')&&count($h->calls)===1,'unavailable CA file fails closed');
+$h=tlsSite(array($e60));$h->badPem=true;$r=$h->GetDownloadInfo();check(diag($r,'TLS_CA_FILE_FAILED')&&count($h->calls)===1,'tampered CA PEM fails closed');
+$h=tlsSite(array(response($meta.$form),$e60));$r=$h->GetDownloadInfo();check(diag($r,'CURL_ERRNO_60')&&count($h->calls)===2&&$h->calls[1]['ca']===null,'no replay of POST after TLS error');
+$h=tlsSite(array(array('error'=>'CURL_ERRNO_60','http'=>200,'verify'=>20)));$r=$h->GetDownloadInfo();check(diag($r,'TLS_DEFAULT')&&count($h->calls)===1,'no fallback after any HTTP response');
+$h=tlsSite(array(array('error'=>'CURL_ERRNO_6','http'=>0)));check(diag($h->GetDownloadInfo(),'CURL_ERRNO_6')&&count($h->calls)===1,'no fallback for DNS failure');
+$h=tlsSite(array($e60,new RuntimeException('SECRET')));$r=$h->GetDownloadInfo();check(diag($r,'RUNTIME_ERROR')&&strpos($r['filename'],'SECRET')===false&&!file_exists($h->calls[1]['ca']),'exception path removes CA without leaking details');
 // Confirm framework constants rather than hard-coded fallback keys.
 define('DOWNLOAD_URL','DS_URL');define('DOWNLOAD_FILENAME','DS_FILENAME');define('DOWNLOAD_ISPARALLELDOWNLOAD','DS_PARALLEL');define('INFO_NAME','DS_NAME');
 $h=new SiteTest('https://1fichier.com/?AbCd123456','','',array('DS_NAME'=>'diag'));$h->responses=array(response($meta.$form),response($anchor));$r=$h->GetDownloadInfo();check($r['DS_URL']===$link&&$r['DS_PARALLEL']===0&&$r['DS_NAME']==='diag','uses injected DSM constant keys and host name');
