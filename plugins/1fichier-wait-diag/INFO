@@ -1,0 +1,10 @@
+{
+  "name": "1fichier-wait-diag",
+  "hostprefix": "wait-diag.invalid,example.com",
+  "displayname": "1fichier M0 A1 Wait Diagnostic",
+  "version": "0.0.1",
+  "authentication": "no",
+  "module": "host.php",
+  "class": "Syno1FichierWaitDiag",
+  "description": "Temporary diagnostic; reserved test URLs only; no 1fichier traffic."
+}
