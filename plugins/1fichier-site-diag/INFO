@@ -1,10 +1,10 @@
 {
   "name": "1fichier-site-diag",
   "hostprefix": "1fichier.com",
-  "displayname": "1fichier M0 A2 Site Diagnostic R6",
-  "version": "0.0.6",
+  "displayname": "1fichier M0 A2 Site Diagnostic R7",
+  "version": "0.0.7",
   "authentication": "no",
   "module": "host.php",
   "class": "Syno1FichierSiteDiag",
-  "description": "Temporary guest GET-only client identity probe; returns a fixed LICENSE marker only."
+  "description": "Temporary guest GET-only affiliate initialization probe; returns a fixed LICENSE marker only."
 }

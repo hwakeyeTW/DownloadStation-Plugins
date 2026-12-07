@@ -1,10 +1,10 @@
 <?php
-/** M0 A2 R6, read-only client identity diagnostic; independent PHP 5.6 implementation. */
+/** M0 A2 R7, read-only affiliate initialization diagnostic; independent PHP 5.6 implementation. */
 class Syno1FichierSiteDiag
 {
     const MARKER = 'https://raw.githubusercontent.com/hwakeyeTW/DownloadStation-Plugins/f6beec39ac2f2ecf4ad8d821268a1d8f340e0006/LICENSE';
     const MAX_BODY = 524288;
-    const DIAG_UA = 'DownloadStation-Plugins/0.0.6 (Synology Download Station; 1fichier diagnostic)';
+    const DIAG_UA = 'DownloadStation-Plugins/0.0.7 (Synology Download Station; 1fichier diagnostic)';
     private $url;
     private $hostInfo;
     private $trace = array('MODULE_LOADED');
@@ -16,6 +16,8 @@ class Syno1FichierSiteDiag
     private $formEvidence = '';
     private $pageEvidence = '';
     private $requestEvidence = '';
+    private $affiliateCookie = null;
+    private $affiliateEvidence = '';
     public function __construct($Url, $Username, $Password, $HostInfo) {
         $this->url=$Url; $this->hostInfo=$HostInfo;
     }
@@ -37,7 +39,7 @@ class Syno1FichierSiteDiag
     }
     private function report($s) {
         $this->stage($s);
-        $prefix='A2-DIAG-R6-TLS_'.$this->tlsMode.'-';
+        $prefix='A2-DIAG-R7-TLS_'.$this->tlsMode.'-';
         if (in_array($s,array('UNKNOWN_FORM','NO_DIRECT_URL','LANGUAGE_PROBE','UA_PROBE'),true) && $this->formEvidence!=='') {
             // Bounded fixed vocabulary only. Never expose form values, field names,
             // labels, share IDs, URLs, or the page itself in the GUI marker.
@@ -56,13 +58,19 @@ class Syno1FichierSiteDiag
             if (strlen($prefix.$detail.$extra.'.txt')<=240) $detail.=$extra;
             else $detail=$s.'-'.$this->requestEvidence.'-PROFILE_TOO_LONG';
         }
+        // Affiliate outcome survives truncation of the longer page profile.
+        if ($this->affiliateEvidence!=='') {
+            $suffix='-'.$this->affiliateEvidence;
+            if (strlen($prefix.$detail.$suffix.'.txt')<=240) $detail.=$suffix;
+            else $detail=$s.'-'.$this->requestEvidence.$suffix.'-PROFILE_TOO_LONG';
+        }
         return $this->handoff(self::MARKER,$prefix.$detail.'.txt');
     }
     private function share($url) {
         if (!is_string($url) || !preg_match('~\Ahttps://1fichier\.com/\?([a-zA-Z0-9]{6,64})(?:&af=([0-9]{1,20}))?(&lg=en)?\z~D',$url,$m)) return false;
         // Explicit English localization is a read-only diagnostic mode. No
         // automatic alternative request, new fields, or access-policy change.
-        return array('id'=>$m[1],'url'=>$url,'languageProbe'=>isset($m[3]) && $m[3]==='&lg=en');
+        return array('id'=>$m[1],'af'=>isset($m[2])&&$m[2]!==''?$m[2]:null,'url'=>$url,'languageProbe'=>isset($m[3]) && $m[3]==='&lg=en');
     }
     private function direct($url) {
         // Historical service host pattern, deliberately narrow. Unknown layouts stop.
@@ -209,6 +217,37 @@ class Syno1FichierSiteDiag
     // Browser evidence shows a disabled dlw button, a same-share f1 form,
     // and a JavaScript ct countdown. Recognize the layout only for diagnosis.
     // Never run its scripts, remove disabled, or submit this waiting form.
+    // Recognize the observed ordinary referral-cookie page without executing JS.
+    // Do not infer cookies from arbitrary scripts, omit attribution, follow a
+    // navigation target, or reinterpret an explicit access/wait restriction.
+    private function affiliateInit($html,$share) {
+        if (!$share || $share['af']===null || $share['languageProbe']) return false;
+        if (!preg_match('~<head\b[^>]*>(.*?)</head\s*>~is',$html,$head)) return false;
+        $head=preg_replace('~<!--.*?-->~s','',$head[1]);
+        $n=preg_match_all('~<script\b([^>]*)>(.*?)</script\s*>~is',$head,$scripts,PREG_SET_ORDER);
+        if (!$n) return false;
+        $candidates=array();
+        foreach ($scripts as $script) {
+            if (strpos($script[2],'AF=')!==false && strpos($script[2],'document.cookie')!==false && strpos($script[2],'window.location.reload')!==false) $candidates[]=$script;
+        }
+        if (!count($candidates)) return false;
+        // Initialization must be a welcome-only page, not a file, form or challenge page.
+        $clean=$this->markup($html);
+        if (count($candidates)!==1 || !is_string($clean) || preg_match('~<(?:form|input|iframe|frame|object|embed|meta\b[^>]*http-equiv\s*=\s*["\']?refresh)\b~i',$clean) ||
+            !preg_match('~<div\s+class="bloc3"\s*>\s*Welcome\s*!\s*</div\s*>~i',$clean) ||
+            preg_match('~(?:tier-name|tier-feat|g-recaptcha|h-captcha|cf-turnstile|cdn-cgi/challenge|access denied|forbidden|unusual usage|downloading blocked|vpn detected)~i',$html)) return 'AF_INIT_OTHER';
+        $a=$this->attrs($candidates[0][1]);
+        if ($a===false || isset($a['src']) || (isset($a['type'])&&strtolower($a['type'])!=='text/javascript')) return 'AF_INIT_OTHER';
+        // The first branch is the site's frame/small-window handling, which we
+        // never execute. The normal else branch must set exactly the requested
+        // decimal affiliate ID, root path, and reload the same document.
+        $pattern=<<<'AF_PATTERN'
+~\A\s*if\s*\(\s*window\.top\s*!=\s*window\.self\s*\|\|\s*window\.innerWidth\s*<\s*300\s*\|\|\s*window\.innerHeight\s*<\s*300\s*\)\s*\{\s*document\.cookie\s*=\s*"AF=1;\s*expires=[^";\r\n]{1,80};\s*path=/"\s*;\s*window\.open\(\s*"https://1fichier\.com"\s*,[^;\r\n]{1,300}\)\s*;\s*if\s*\(\s*confirm\("[^"\r\n]{1,1000}"\)\s*==\s*true\s*\)\s*\{\s*top\.window\.location\.href\s*=\s*'https://1fichier\.com'\s*;\s*\}\s*\}\s*else\s*\{\s*document\.cookie\s*=\s*"AF=([0-9]{1,20});\s*expires=[^";\r\n]{1,80};\s*path=/"\s*;\s*window\.location\.reload\(\)\s*;\s*\}\s*\z~sD
+AF_PATTERN;
+        if (!preg_match($pattern,$candidates[0][2],$m) || $m[1]!==$share['af']) return 'AF_INIT_OTHER';
+        return 'AF_INIT_MATCH';
+    }
+
     private function countdown($html,$url) {
         $n=preg_match_all('~<script\b[^>]*>(.*?)</script\s*>~is',$html,$scripts,PREG_SET_ORDER);
         if (!$n) return false;
@@ -350,25 +389,31 @@ class Syno1FichierSiteDiag
     // memory; never print, log, persist or include the raw headers in a result.
     protected function inspectRequest($url,$post,$effective,$header,$ua,$uaSource) {
         $e=is_string($effective)&&$effective!==''?($effective===$url?'1':'0'):'X';
-        $q='X'; $h='X'; $u='X'; $cookie='X';
+        $q='X'; $h='X'; $u='X'; $cookie='X'; $afProof='X';
         if (is_string($header) && $header!=='' && strlen($header)<=32768) {
             $lines=preg_split('/\r?\n/',$header);
             if (preg_match('~\A([A-Z]+) ([^\s]+) HTTP/[0-9.]+\z~D',$lines[0],$m)) {
                 $target=substr($url,strlen('https://1fichier.com'));
                 $q=$m[1]===($post?'POST':'GET')&&$m[2]===$target?'1':'0';
-                $hosts=array(); $agents=array(); $cookie='0';
+                $hosts=array(); $agents=array(); $cookie='0'; $afValues=array();
                 foreach (array_slice($lines,1) as $line) {
                     if ($line==='') break;
                     if (preg_match('/\AHost:[ \t]*(.*)\z/iD',$line,$v)) $hosts[]=trim($v[1]);
                     elseif (preg_match('/\AUser-Agent:[ \t]*(.*)\z/iD',$line,$v)) $agents[]=trim($v[1]);
-                    elseif (preg_match('/\ACookie:/i',$line)) $cookie='1';
+                    elseif (preg_match('/\ACookie:[ \t]*(.*)\z/iD',$line,$v)) {
+                        $cookie='1';
+                        if ($this->affiliateCookie!==null) foreach (explode(';',$v[1]) as $part) {
+                            if (preg_match('/\AAF=(.*)\z/D',trim($part),$cv)) $afValues[]=$cv[1];
+                        }
+                    }
                 }
+                if ($this->affiliateCookie!==null) $afProof=count($afValues)===1&&$afValues[0]===$this->affiliateCookie?'1':'0';
                 if (count($hosts)) $h=count($hosts)===1&&in_array(strtolower($hosts[0]),array('1fichier.com','1fichier.com:443'),true)?'1':'0';
                 if (count($agents)) $u=count($agents)===1&&$agents[0]===$ua?($uaSource==='PLUGIN'?'PLUGIN':($uaSource==='DS'?'DS':'FB')):'OTHER';
             }
         }
         return array('code'=>'E'.$e.'-Q'.$q.'-H'.$h.'-UA_'.$u.'-CK'.$cookie,
-            'mismatch'=>$e==='0'||$q==='0'||$h==='0');
+            'mismatch'=>$e==='0'||$q==='0'||$h==='0','affiliate_cookie_proof'=>$afProof);
     }
     // A share identifier or the language-menu link may establish a response
     // association. These are hints, not authentication or access decisions.
@@ -483,6 +528,12 @@ PEM;
         }
         return $r;
     }
+    protected function affiliateRequestCookie($url,$post=null,$metadata=false) {
+        if ($this->affiliateCookie===null) return null;
+        $share=$this->share($url);
+        if ($post!==null || $metadata || $url!==$this->url || !$share || $share['af']!==$this->affiliateCookie || $share['languageProbe']) return false;
+        return 'AF='.$this->affiliateCookie;
+    }
     protected function requestOnce($url,$post=null,$metadata=false,$caFile=null) {
         if (!function_exists('curl_init') || !defined('CURLOPT_RESOLVE')) return array('error'=>'CURL_UNAVAILABLE');
         if (!$this->share($url) && !($metadata && $url==='https://1fichier.com/check_links.pl')) return array('error'=>'URL_REJECTED');
@@ -515,6 +566,9 @@ PEM;
         if (defined('CURLOPT_PROTOCOLS') && defined('CURLPROTO_HTTPS')) $opts[CURLOPT_PROTOCOLS]=CURLPROTO_HTTPS;
         if ($post!==null) { $opts[CURLOPT_POSTFIELDS]=http_build_query($post,'','&'); $opts[CURLOPT_REFERER]=$this->url; }
         else { $opts[CURLOPT_HTTPGET]=true; }
+        $affiliate=$this->affiliateRequestCookie($url,$post,$metadata);
+        if ($affiliate===false) return array('error'=>'AF_COOKIE_SCOPE_REJECTED');
+        if ($affiliate!==null) $opts[CURLOPT_COOKIE]=$affiliate;
         if (!curl_setopt_array($this->curl,$opts)) return array('error'=>'CURL_SETUP_ERROR');
         // No verbose output or raw header logging. Capture the initial GET
         // only, not POSTs with session state; an unavailable option is benign.
@@ -540,7 +594,7 @@ PEM;
             $e=defined('CURLINFO_EFFECTIVE_URL')?curl_getinfo($this->curl,CURLINFO_EFFECTIVE_URL):null;
             $header=$capture?curl_getinfo($this->curl,CURLINFO_HEADER_OUT):null;
             $proof=$this->inspectRequest($url,false,$e,$header,$this->userAgent(),'PLUGIN');
-            $r['request_evidence']=$proof['code']; $r['request_mismatch']=$proof['mismatch'];
+            $r['request_evidence']=$proof['code']; $r['request_mismatch']=$proof['mismatch']; $r['affiliate_cookie_proof']=$proof['affiliate_cookie_proof'];
         }
         // Do not retain header capture for subsequent POST requests.
         if ($capture) @curl_setopt($this->curl,CURLINFO_HEADER_OUT,false);
@@ -564,11 +618,13 @@ PEM;
         return false;
     }
     public function GetDownloadInfo() {
+        $this->affiliateEvidence='';
         try {
             try { return $this->run(); } catch (Exception $e) { return $this->report('RUNTIME_ERROR'); }
         } finally {
             $this->closeTransport();
             if ($this->caFile!==null) { @unlink($this->caFile); $this->caFile=null; }
+            $this->affiliateCookie=null;
         }
     }
     private function run() {
@@ -581,10 +637,35 @@ PEM;
         if ($mismatch) return $this->report('REQUEST_MISMATCH');
         if ($r['code']!==200) return $this->report('SHARE_REDIRECT_OR_UNEXPECTED_STATUS');
         $this->stage('PAGE_RECEIVED');
+        if ($this->readOnlyProbe() && !$share['languageProbe']) {
+            $af=$this->affiliateInit($r['body'],$share);
+            if ($af==='AF_INIT_OTHER') { $this->affiliateEvidence='AF_OTHER'; return $this->report('AF_INIT_OTHER'); }
+            if ($af==='AF_INIT_MATCH') {
+                $this->affiliateEvidence='AF_MATCH';
+                // Refuse ambiguous existing server cookies in this exact
+                // observed initialization. No guessing/replacing a session.
+                if (!empty($r['cookie']) || (isset($r['request_evidence']) && preg_match('/-CK1\z/D',$r['request_evidence']))) return $this->report('AF_EXISTING_COOKIE');
+                $this->stage('AF_INIT_MATCH');
+                $this->affiliateCookie=$share['af'];
+                // The prior GET obtained HTTP 200. A second TLS failure must
+                // not trigger another trust fallback or application retry.
+                $this->fallbackAttempted=true;
+                $this->affiliateEvidence='AF_RELOAD';
+                $r=$this->request($share['url']);
+                $mismatch=isset($r['body'])&&is_string($r['body'])?$this->recordRequest($r,$share):false;
+                $err=$this->status($r); if ($err) return $this->report($err);
+                if ($mismatch) return $this->report('REQUEST_MISMATCH');
+                if ($r['code']!==200) return $this->report('SHARE_REDIRECT_OR_UNEXPECTED_STATUS');
+                if ((isset($r['affiliate_cookie_proof']) && $r['affiliate_cookie_proof']==='0') || (isset($r['request_evidence']) && preg_match('/-CK0\z/D',$r['request_evidence']))) return $this->report('AF_COOKIE_NOT_SENT');
+                if ($this->affiliateInit($r['body'],$share)!==false) return $this->report('AF_INIT_REPEATED');
+                $this->affiliateEvidence=isset($r['affiliate_cookie_proof'])&&$r['affiliate_cookie_proof']==='1'?'AF_DONE_C1':'AF_DONE_CX';
+                $this->stage('AF_RELOAD_PAGE');
+            }
+        }
         $countdown=$this->stopCountdown($r,$share['url'],0); if ($countdown!==false) return $countdown;
         $meta=$this->metadata($r['body']);
         if ($share['languageProbe'] || $this->readOnlyProbe()) {
-            // R6 is GET-only even for a recognized legacy form or direct link.
+            // R7 is GET-only even for a recognized legacy form or direct link.
             // Retain prior normal-flow code below only for offline regression.
             // No form submission, metadata fallback, or native site handoff.
             $this->form($r['body'],$share['url'],0);

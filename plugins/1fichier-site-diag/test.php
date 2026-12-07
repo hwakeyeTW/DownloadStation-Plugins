@@ -100,14 +100,14 @@ foreach(array(
     array($form.$form,'V2-F1_OK_C2_AS-F2_OK_C2_AS')
 ) as $c){
     $h=site(array(response($meta.$c[0])));$r=$h->GetDownloadInfo();
-    check(diag($r,'A2-DIAG-R6-TLS_DEFAULT-UNKNOWN_FORM-')&&diag($r,$c[1])&&count($h->calls)===1&&strlen($r['filename'])<=240&&strpos($r['filename'],'SECRET')===false&&strpos($r['filename'],'AbCd123456')===false,'bounded private form evidence: '.$c[1]);
+    check(diag($r,'A2-DIAG-R7-TLS_DEFAULT-UNKNOWN_FORM-')&&diag($r,$c[1])&&count($h->calls)===1&&strlen($r['filename'])<=240&&strpos($r['filename'],'SECRET')===false&&strpos($r['filename'],'AbCd123456')===false,'bounded private form evidence: '.$c[1]);
 }
 $h=site(array(response($meta.$form),response('<form method="post"><button>Show the download link</button></form>')));$r=$h->GetDownloadInfo();
 check(diag($r,'UNKNOWN_FORM-P1-')&&diag($r,'NO_T_C1_SB')&&count($h->calls)===2,'phase-one rejection distinguished without extra POST');
 $h=site(array(response(str_repeat('<form method="get"><button>Search</button></form>',10).'<form method="post"><input type="hidden" name="privateSECRET" value="privateTOKEN"><button>Download</button></form>')));$r=$h->GetDownloadInfo();
 check(diag($r,'O11-F11-V0-F11_HIDDEN_OTHER_C2_SUB')&&count($h->calls)===1&&strlen($r['filename'])<=240&&strpos(json_encode(array($r,$h->events)),'private')===false,'POST candidates prioritized over unrelated GET forms; no secrets');
 $h=tlsSite(array($e60,response($meta.str_replace('name="adz"','name="secretFIELD"',$form))));$r=$h->GetDownloadInfo();
-check(diag($r,'A2-DIAG-R6-TLS_R46-UNKNOWN_FORM-P0-')&&diag($r,'HIDDEN_OTHER')&&count($h->calls)===2&&!file_exists($h->calls[1]['ca']),'R46 success retained with precise form rejection and no POST');
+check(diag($r,'A2-DIAG-R7-TLS_R46-UNKNOWN_FORM-P0-')&&diag($r,'HIDDEN_OTHER')&&count($h->calls)===2&&!file_exists($h->calls[1]['ca']),'R46 success retained with precise form rejection and no POST');
 // R4: classify the page, not its private contents; no extra HTTP requests.
 function pageResponse($body,$ct='text/html; charset=UTF-8',$ce='') {
     $r=response($body); $r['content_type']=$ct; $r['content_encoding']=$ce; return $r;
@@ -135,12 +135,12 @@ foreach(array(
     array('<form method="post">', 'text/html', '', 'O1-F0-UNCLOSED', 'RF1')
 ) as $c) {
     $h=site(array(pageResponse($c[0],$c[1],$c[2]))); $r=$h->GetDownloadInfo();
-    check(diag($r,'A2-DIAG-R6-TLS_DEFAULT-UNKNOWN_FORM-')&&diag($r,$c[3])&&diag($r,$c[4])&&diag($r,'HTTP_200-B')&&count($h->calls)===1&&strlen($r['filename'])<=240&&strpos(json_encode(array($r,$h->events)),'PRIVATESECRET')===false,'bounded page profile: '.$c[3].' / '.$c[4]);
+    check(diag($r,'A2-DIAG-R7-TLS_DEFAULT-UNKNOWN_FORM-')&&diag($r,$c[3])&&diag($r,$c[4])&&diag($r,'HTTP_200-B')&&count($h->calls)===1&&strlen($r['filename'])<=240&&strpos(json_encode(array($r,$h->events)),'PRIVATESECRET')===false,'bounded page profile: '.$c[3].' / '.$c[4]);
 }
 $h=site(array(pageResponse("\x1f\x8b\xff",'text/html','gzip')));$r=$h->GetDownloadInfo();
 check(diag($r,'INVALID_PAGE_ENCODING')&&diag($r,'B3-VX-RXX-CLX-CT_HTML-ENC_GZIP-K_NON_UTF8')&&count($h->calls)===1,'invalid encoded body reported without decoding or new request');
 $h=tlsSite(array($e60,pageResponse('<html><p>1fichier download options</p></html>')));$r=$h->GetDownloadInfo();
-check(diag($r,'A2-DIAG-R6-TLS_R46-UNKNOWN_FORM-P0-O0-F0-NO_FORM-HTTP_200')&&diag($r,'H_DS')&&count($h->calls)===2&&!file_exists($h->calls[1]['ca']),'R3 NAS-shaped case: R46 and P0 profile; no POST');
+check(diag($r,'A2-DIAG-R7-TLS_R46-UNKNOWN_FORM-P0-O0-F0-NO_FORM-HTTP_200')&&diag($r,'H_DS')&&count($h->calls)===2&&!file_exists($h->calls[1]['ca']),'R3 NAS-shaped case: R46 and P0 profile; no POST');
 $h=site(array(response($meta.$form),pageResponse('<p>Download options</p>')));$r=$h->GetDownloadInfo();
 check(diag($r,'UNKNOWN_FORM-P1-O0-F0-NO_FORM-HTTP_200')&&count($h->calls)===2,'second-stage missing form profile, no additional POST');
 $h=site(array(response($meta.$form),response($form2),pageResponse('<p>Download options</p>')));$r=$h->GetDownloadInfo();
@@ -184,7 +184,7 @@ check(diag($r,'CAPTCHA_REQUIRED')&&count($h->calls)===1,'captcha takes precedenc
 $h=site(array(response($meta.$form),pageResponse($timed)));$r=$h->GetDownloadInfo();
 check(diag($r,'COUNTDOWN_S60_P1')&&count($h->calls)===2,'post-response countdown also stops before another POST');
 $h=tlsSite(array($e60,pageResponse($timed)));$r=$h->GetDownloadInfo();
-check(diag($r,'A2-DIAG-R6-TLS_R46-COUNTDOWN_S60_P0')&&count($h->calls)===2&&$h->calls[1]['post']===null&&!file_exists($h->calls[1]['ca']),'verified TLS fallback and countdown stop preserved');
+check(diag($r,'A2-DIAG-R7-TLS_R46-COUNTDOWN_S60_P0')&&count($h->calls)===2&&$h->calls[1]['post']===null&&!file_exists($h->calls[1]['ca']),'verified TLS fallback and countdown stop preserved');
 $rr=pageResponse('');$rr['received_bytes']=13343.0;$rr['content_length']='13343';$h=site(array($rr));$r=$h->GetDownloadInfo();
 check(diag($r,'B0-V0-RX13343-CL13343')&&diag($r,'K_EMPTY')&&count($h->calls)===1,'received bytes and callback body mismatch observable');
 $rr=pageResponse('plain text','text/html','gzip');$rr['received_bytes']=30.0;$rr['content_length']='30';$h=site(array($rr));$r=$h->GetDownloadInfo();
@@ -260,7 +260,7 @@ class R6Probe extends Syno1FichierSiteDiag {
 }
 function r6site($response,$u){$h=new R6Probe($u,'','',array());$h->responses=array($response);return $h;}
 $probe=r6site(response(''),$u);
-check($probe->ua()===Syno1FichierSiteDiag::DIAG_UA&&strpos($probe->ua(),'DownloadStation-Plugins/0.0.6')===0,'R6 uses honest product identity');
+check($probe->ua()===Syno1FichierSiteDiag::DIAG_UA&&strpos($probe->ua(),'DownloadStation-Plugins/0.0.7')===0,'R6 uses honest product identity');
 foreach(array(array(null,'NONE'),array('','UNKNOWN'),array('Mozilla/4.0 (compatible; MSIE 6.1; Windows XP)','IE61'),array('MSIE 8.0; Windows NT 5.1','LEGACY'),array('Modern-PRIVATESECRET','OTHER')) as $c)check($probe->kind($c[0])===$c[1],'fixed installed UA classification '.$c[1]);
 $proof=$probe->proof($u,"GET $target HTTP/1.1\r\nHost: 1fichier.com\r\nUser-Agent: ".$probe->ua()."\r\n\r\n");
 check($proof['code']==='E1-Q1-H1-UA_PLUGIN-CK0'&&!$proof['mismatch'],'outgoing product UA proof');
@@ -271,7 +271,73 @@ foreach(array(array($meta.$form,'UA_PROBE'),array($meta.$anchor,'UA_PROBE'),arra
 $h=r6site(response('',302,$link),$u);check(diag($h->GetDownloadInfo(),'SHARE_REDIRECT_OR_UNEXPECTED_STATUS')&&count($h->calls)===1,'R6 does not follow or hand off initial redirects');
 $rr=response($meta.$form);$rr['request_evidence']='E1-Q0-H1-UA_PLUGIN-CK0';$rr['request_mismatch']=true;$h=r6site($rr,$u);check(diag($h->GetDownloadInfo(),'REQUEST_MISMATCH')&&count($h->calls)===1,'R6 request mismatch remains fail closed');
 class R6TlsProbe extends TlsTest {protected function readOnlyProbe(){return true;}}
-$h=new R6TlsProbe($u,'','',array());$h->responses=array($e60,pageResponse($meta.$form));$r=$h->GetDownloadInfo();check(diag($r,'A2-DIAG-R6-TLS_R46-UA_PROBE')&&count($h->calls)===2&&$h->calls[0]['post']===null&&$h->calls[1]['post']===null&&!file_exists($h->calls[1]['ca']),'R6 verified fallback without any POST or site handoff');
+$h=new R6TlsProbe($u,'','',array());$h->responses=array($e60,pageResponse($meta.$form));$r=$h->GetDownloadInfo();check(diag($r,'A2-DIAG-R7-TLS_R46-UA_PROBE')&&count($h->calls)===2&&$h->calls[0]['post']===null&&$h->calls[1]['post']===null&&!file_exists($h->calls[1]['ca']),'R6 verified fallback without any POST or site handoff');
+// R7: independently constructed, synthetic referral bootstrap fixture.
+$afJs=<<<'JS'
+if (window.top != window.self || window.innerWidth < 300 || window.innerHeight < 300) {
+    document.cookie = "AF=1; expires=Fri, 01 Jan 2027 00:00:00 +0000; path=/";
+    window.open("https://1fichier.com", 'test', 'location=yes');
+    if (confirm("Synthetic message") == true) { top.window.location.href = 'https://1fichier.com'; }
+} else { document.cookie = "AF=12345; expires=Fri, 01 Jan 2027 00:00:00 +0000; path=/"; window.location.reload(); }
+JS;
+$afHtml='<html><head><script type="text/javascript">'.$afJs.'</script></head><body><div class="bloc3">Welcome !</div></body></html>';
+class AffiliateProbe extends R6Probe {
+    public $cookies=array(), $wireCookies=array(), $foreignCheck=null;
+    protected function request($url,$post=null,$metadata=false) {
+        $c=$this->affiliateRequestCookie($url,$post,$metadata); $this->cookies[]=$c;
+        $r=parent::request($url,$post,$metadata);
+        if (isset($r['body'])) {
+            $wire=$this->wireCookies?array_shift($this->wireCookies):$c;
+            $header="GET ".substr($url,strlen('https://1fichier.com'))." HTTP/1.1\r\nHost: 1fichier.com\r\nUser-Agent: ".$this->ua()."\r\n".($wire!==null?"Cookie: ".$wire."\r\n":'')."\r\n";
+            $proof=$this->inspectRequest($url,false,$url,$header,$this->ua(),'PLUGIN');
+            if (!isset($r['request_evidence'])) $r['request_evidence']=$proof['code'];
+            if (!isset($r['request_mismatch'])) $r['request_mismatch']=$proof['mismatch'];
+            $r['affiliate_cookie_proof']=$proof['affiliate_cookie_proof'];
+            if ($c!==null) $this->foreignCheck=array($this->affiliateRequestCookie('https://1fichier.com/?Other12345&af=12345'),$this->affiliateRequestCookie('https://evil.test/?AbCd123456&af=12345'),$this->affiliateRequestCookie($url,array()),$this->affiliateRequestCookie($url,null,true));
+        }
+        return $r;
+    }
+    public function pending($url){return $this->affiliateRequestCookie($url);}
+}
+function afSite($responses,$url='https://1fichier.com/?AbCd123456&af=12345'){$h=new AffiliateProbe($url,'','',array());$h->responses=$responses;return $h;}
+$h=afSite(array(pageResponse($afHtml),pageResponse($timed)));$r=$h->GetDownloadInfo();
+check(diag($r,'A2-DIAG-R7-TLS_DEFAULT-COUNTDOWN_S60_P0')&&diag($r,'AF_DONE_C1')&&diag($r,'M11')&&diag($r,'CK1')&&count($h->calls)===2&&$h->calls[0]===array($u,null,false)&&$h->calls[1]===$h->calls[0]&&$h->cookies===array(null,'AF=12345'),'recognized referral initialization: same URL, exact AF, one reload, countdown stop');
+check($h->foreignCheck===array(false,false,false,false)&&$h->pending($u)===null,'affiliate cookie cannot leave exact GET scope; cleared after invocation');
+check(strlen($r['filename'])<=240&&strpos($r['filename'],'12345')===false&&strpos(json_encode($h->events),'12345')===false&&strpos($r['filename'],'AbCd123456')===false,'affiliate value and share identifier not exposed');
+foreach(array(
+    array(str_replace('AF=12345;','AF=54321;',$afHtml),'AF_INIT_OTHER'),
+    array(str_replace('path=/"; window.location.reload','path=/other"; window.location.reload',$afHtml),'AF_INIT_OTHER'),
+    array(str_replace('path=/"; window.location.reload','path=/; domain=evil.test"; window.location.reload',$afHtml),'AF_INIT_OTHER'),
+    array(str_replace('window.location.reload();','window.location.reload(); alert(1);',$afHtml),'AF_INIT_OTHER'),
+    array(str_replace('window.top != window.self','someUnknownCondition',$afHtml),'AF_INIT_OTHER'),
+    array(str_replace('window.open("https://1fichier.com"','window.open("https://evil.test"',$afHtml),'AF_INIT_OTHER'),
+    array(str_replace('Welcome !','Access denied',$afHtml),'AF_INIT_OTHER'),
+    array(str_replace('</body>','<form method="post"></form></body>',$afHtml),'AF_INIT_OTHER'),
+    array(str_replace('</head>','<script>'.$afJs.'</script></head>',$afHtml),'AF_INIT_OTHER'),
+    array(str_replace('<script type="text/javascript">','<script src="https://evil.test/anything">',$afHtml),'AF_INIT_OTHER'),
+    array(str_replace('<script type="text/javascript">','<!-- <script type="text/javascript">',str_replace('</script>','</script> -->',$afHtml)),'UA_PROBE'),
+    array(str_replace('</body>','<p>VPN detected</p></body>',$afHtml),'AF_INIT_OTHER'),
+    array($afHtml.'<p>You must wait 30 minutes</p>','WAIT_REQUIRED_S1800'),
+    array($afHtml.'<div class="g-recaptcha"></div>','CAPTCHA_REQUIRED'),
+    array($afHtml.'<p>Only premium users</p>','ACCESS_RESTRICTED')
+) as $c){$h=afSite(array(pageResponse($c[0])));$r=$h->GetDownloadInfo();check(diag($r,$c[1])&&count($h->calls)===1&&$h->cookies===array(null),'no referral reload for ambiguous or blocked page: '.$c[1]);}
+foreach(array('https://1fichier.com/?AbCd123456','https://1fichier.com/?AbCd123456&af=12345&lg=en') as $bare){$h=afSite(array(pageResponse($afHtml)),$bare);$r=$h->GetDownloadInfo();check(diag($r,strpos($bare,'lg=en')!==false?'LANGUAGE_PROBE':'UA_PROBE')&&count($h->calls)===1&&$h->cookies===array(null),'no inferred affiliate or automatic localization retry');}
+$rr=response($afHtml,200,'','',true);$h=afSite(array($rr));check(diag($h->GetDownloadInfo(),'AF_EXISTING_COOKIE')&&count($h->calls)===1,'ambiguous initial server cookie prevents synthetic AF replacement');
+$h=afSite(array(pageResponse($afHtml)));$h->wireCookies=array('OTHER=private');check(diag($h->GetDownloadInfo(),'AF_EXISTING_COOKIE')&&count($h->calls)===1,'initial outgoing cookie prevents an ambiguous AF reload');
+$h=afSite(array(pageResponse($afHtml),pageResponse($afHtml)));check(diag($h->GetDownloadInfo(),'AF_INIT_REPEATED')&&count($h->calls)===2,'repeat initialization stops; no loop');
+$h=afSite(array(pageResponse($afHtml),response('',429,'','60')));check(diag($h->GetDownloadInfo(),'WAIT_REQUIRED_S60')&&count($h->calls)===2,'reload quota wait stops');
+$h=afSite(array(pageResponse($afHtml),response('',302,'https://evil.test/PRIVATESECRET')));check(diag($h->GetDownloadInfo(),'SHARE_REDIRECT_OR_UNEXPECTED_STATUS')&&count($h->calls)===2,'reload redirect never followed');
+$h=afSite(array(pageResponse($afHtml),pageResponse($meta.$anchor)));check(diag($h->GetDownloadInfo(),'UA_PROBE')&&count($h->calls)===2,'reload direct link still diagnostic only');
+foreach(array(null,'AF=54321','AF=12345; AF=12345','OTHER=12345') as $cookie){$h=afSite(array(pageResponse($afHtml),pageResponse($timed)));$h->wireCookies=array(null,$cookie);check(diag($h->GetDownloadInfo(),'AF_COOKIE_NOT_SENT')&&count($h->calls)===2,'missing/wrong/duplicate AF wire proof stops');}
+$h=afSite(array(pageResponse($afHtml),pageResponse($timed)));$h->wireCookies=array(null,'AF=12345; OTHER=x');check(diag($h->GetDownloadInfo(),'AF_DONE_C1')&&count($h->calls)===2,'exact AF wire proof with another cookie name');
+$rr=pageResponse($afHtml);$rr['request_mismatch']=true;$h=afSite(array($rr));check(diag($h->GetDownloadInfo(),'REQUEST_MISMATCH')&&count($h->calls)===1,'initial request mismatch blocks referral reload');
+class AffiliateTlsProbe extends R6TlsProbe {
+    public $afCookies=array();
+    protected function requestOnce($url,$post=null,$metadata=false,$caFile=null){$this->afCookies[]=$this->affiliateRequestCookie($url,$post,$metadata);return parent::requestOnce($url,$post,$metadata,$caFile);}
+}
+$rr=pageResponse($timed);$rr['request_evidence']='E1-Q1-H1-UA_PLUGIN-CK1';$rr['affiliate_cookie_proof']='1';
+$h=new AffiliateTlsProbe($u,'','',array());$h->responses=array($e60,pageResponse($afHtml),$rr);$r=$h->GetDownloadInfo();check(diag($r,'TLS_R46-COUNTDOWN_S60_P0')&&diag($r,'AF_DONE_C1')&&count($h->calls)===3&&$h->afCookies===array(null,null,'AF=12345')&&$h->calls[1]['ca']===$h->calls[2]['ca']&&!file_exists($h->calls[1]['ca']),'verified R46 fallback preserved across AF reload; exact request count and cleanup');
+$h=new AffiliateTlsProbe($u,'','',array());$h->responses=array(pageResponse($afHtml),$e60);$r=$h->GetDownloadInfo();check(diag($r,'CURL_ERRNO_60')&&count($h->calls)===2&&$h->calls[1]['ca']===null,'no second TLS trust attempt after first HTTP response');
 define('DOWNLOAD_STATION_USER_AGENT','Mozilla/4.0 (compatible; MSIE 6.1; Windows XP)');
 $rr=pageResponse('<html>PRIVATESECRET</html>');$rr['request_evidence']=$proof['code'];$h=r6site($rr,$u);$r=$h->GetDownloadInfo();check($h->ua()===Syno1FichierSiteDiag::DIAG_UA&&diag($r,'DUA_IE61')&&diag($r,'UA_PLUGIN')&&strpos($r['filename'],'Mozilla')===false,'legacy installed constant classified without transmitting or exposing it');
 // Confirm framework constants rather than hard-coded fallback keys.
