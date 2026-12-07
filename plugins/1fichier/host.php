@@ -508,8 +508,23 @@ PEM;
             // potential ticket, redirect, or new session. Preserve cooldown.
             $ambiguous=!empty($r['location']) || !empty($r['cookie']) ||
                 ($post && preg_match('~<(?:a|script|iframe|object|embed)\b~i',$r['body'])) ||
-                preg_match('~<form\b|Start your download|https?://[a-z0-9]+-[a-z0-9]+\.1fichier\.com/|window\.location\.(?:href|replace)|http-equiv\s*=\s*["\']?refresh~i',$body);
+                preg_match('~Start your download|https?://[a-z0-9]+-[a-z0-9]+\.1fichier\.com/|window\.location\.(?:href|replace)|http-equiv\s*=\s*["\']?refresh~i',$body)!==0;
             if ($ambiguous) return array('DEFER_STOP','AMBIGUOUS_RESTRICTION',$end);
+            if (preg_match('~<form\b~i',$body)!==0) {
+                // Q1 NAS evidence: GET 200, a recognized temporary wait and
+                // one exact same-share countdown form can coexist. The form
+                // grants no POST here. Discard it and wait for a fresh GET.
+                // Do not extend this exception to POST or other HTTP codes.
+                $share=$this->share($this->url);
+                $plan=(!$post && $code===200 && $share)?$this->countdown($r['body'],$share['url']):false;
+                if ($plan && preg_match('/\ACOUNTDOWN_S([1-9][0-9]{0,4})\z/D',$plan['code'],$m) &&
+                    $this->exactCountdownForm($r['body'],$share) && $plan['meta'] &&
+                    $this->filename($plan['meta']['name'])!==false && $this->positiveSize($plan['meta']['size'])) {
+                    $floor=$this->addTime($now,(int)$m[1]+1);
+                    if ($floor!==false) return array('RETRY','GET_COUNTDOWN_RESTRICTION',$end,$floor);
+                }
+                return array('DEFER_STOP','AMBIGUOUS_RESTRICTION',$end);
+            }
             // A POST may retry only on an explicit negative response, never
             // on a transport error or a new/unknown page.
             if ($post && !$busy && $end===0 && trim($text)!=='') return array('DEFER_STOP','POST_OUTCOME_UNCERTAIN',$end);
@@ -596,6 +611,9 @@ PEM;
             return $this->stop($reason,$r,$now,max($end,$this->addTime($now,self::BUDGET)));
         }
         if ($end===0) $end=$this->addTime($now,$this->backoff($r['retries']));
+        // A mixed GET wait/countdown also preserves the displayed timer as
+        // a lower bound. Never replace a longer server or shared deadline.
+        if (isset($decision[3])) $end=max($end,$decision[3]);
         $end=max($end,$this->state['cooldown']); $this->state['cooldown']=$end;
         $budget=$this->addTime($r['start'],self::BUDGET);
         if ($kind==='DEFER_STOP' || $r['retries']>=self::MAX_RETRIES || $end>=$budget) {

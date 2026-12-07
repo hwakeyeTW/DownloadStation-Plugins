@@ -151,6 +151,50 @@ $d=tempDir();$rr=response('',503,'172800');$rr['request_evidence']='EX-QX-HX-UA_
 $d=tempDir();$h=task($d,$t,array(response("\xff",429,'172800')));check(stopped($h,$h->GetDownloadInfo(),'INVALID_PAGE_ENCODING')&&stored($d)['hard']===$t+172801,'invalid encoding limit response preserves longer header deadline');
 $d=tempDir();$rr=response('You must wait 1 hour and 15 minutes',429);$rr['retry_values']=array('bad','172800');$h=task($d,$t,array($rr));check(stopped($h,$h->GetDownloadInfo(),'INVALID_RETRY_DEADLINE')&&stored($d)['hard']===$t+172801,'invalid conflicting indication cannot shorten another valid longer deadline');
 // Explicit DSM constant keys rather than guessing return field names.
+
+// M1 R2: Q1 observed a recognized wait/busy hint on an otherwise exact GET
+// countdown. A fresh GET after the later deadline, never the old form.
+$busyPage=page('Other12345').'<p>You can only download one file at a time</p>';
+$d=tempDir();$h=task($d,$t,array(response(page())));check(waiting($h->GetDownloadInfo(),61),'R2 A countdown');
+$h=task($d,$t+1,array(),$b);check(waiting($h->GetDownloadInfo(),60)&&!$h->calls,'R2 B waits for A reservation');
+$h=task($d,$t+61,array(response($direct)));check($h->GetDownloadInfo()['downloadurl']===$link,'R2 A hands off; native transfer may still be active');
+$h=task($d,$t+121,array(response($busyPage)),$b);$r=$h->GetDownloadInfo();check(waiting($r,300)&&count($h->calls)===1&&$h->calls[0]['post']===null&&in_array('GET_COUNTDOWN_RESTRICTION',$h->events,true)&&rowFor($d,'Other12345')['phase']==='RETRY'&&rowFor($d,'Other12345')['name']===''&&rowFor($d,'Other12345')['retries']===0&&stored($d)['cooldown']===$t+421,'R2 B mixed GET becomes retry, no form saved or POST');
+$c='https://1fichier.com/?Third12345';$h=task($d,$t+122,array(),$c);check(waiting($h->GetDownloadInfo(),299)&&!$h->calls,'R2 C shares extended cooldown');
+$h=task($d,$t+420,array(),$b);check(waiting($h->GetDownloadInfo(),1)&&!$h->calls,'R2 no early request');
+$h=task($d,$t+421,array(response($busyPage)),$b);check(waiting($h->GetDownloadInfo(),600)&&count($h->calls)===1&&$h->calls[0]['post']===null&&rowFor($d,'Other12345')['retries']===1,'R2 persistent mixed GET advances retry budget');
+$h=task($d,$t+1021,array(response(page('Other12345'))),$b);check(waiting($h->GetDownloadInfo(),61)&&count($h->calls)===1&&$h->calls[0]['post']===null&&rowFor($d,'Other12345')['phase']==='COUNTDOWN','R2 restriction clears; new GET, new countdown');
+$h=task($d,$t+1081,array(),$b);check(waiting($h->GetDownloadInfo(),1)&&!$h->calls,'R2 fresh countdown must fully elapse');
+$h=task($d,$t+1082,array(response($direct)),$b);check($h->GetDownloadInfo()['downloadurl']===$link&&count($h->calls)===1&&$h->calls[0]['post']===array(),'R2 B one POST only after fresh countdown');
+$h=task($d,$t+1083,array(),$b);check(stopped($h,$h->GetDownloadInfo(),'STATE_TERMINAL')&&!$h->calls,'R2 consumed form never replayed');
+foreach(array(array('You must wait 10 seconds','',60,61),array('You must wait 10 minutes','900',60,901),array('You can only download one file at a time','',900,901),array('You must wait 1 hour','120',60,1800)) as $case){
+    $d=tempDir();$h=task($d,$t,array(response(page('AbCd123456','1 KB','file.zip',$case[2]).'<p>'.$case[0].'</p>',200,$case[1])));check(waiting($h->GetDownloadInfo(),$case[3])&&count($h->calls)===1&&rowFor($d)['phase']==='RETRY','R2 later deadline or timer floor wins');
+}
+check(stored($d)['cooldown']===$t+3601,'R2 long server deadline not truncated by native wait chunk');
+$d=tempDir();$h=task($d,$t,array(response(page().'<p>You must wait 48 hours</p>')));check(stopped($h,$h->GetDownloadInfo(),'RETRY_BUDGET_EXHAUSTED')&&stored($d)['cooldown']===$t+172801,'R2 mixed GET over budget retains provider deadline');
+$d=tempDir();$now=$t;foreach(array(300,600,1200,1800,1800,1800) as $delay){$h=task($d,$now,array(response(page().'<p>already downloading</p>')));check(waiting($h->GetDownloadInfo(),$delay)&&count($h->calls)===1&&$h->calls[0]['post']===null,'R2 repeated mixed GET is bounded');$now+=$delay;}
+$h=task($d,$now,array(response(page().'<p>already downloading</p>')));check(stopped($h,$h->GetDownloadInfo(),'RETRY_BUDGET_EXHAUSTED')&&rowFor($d)['retries']===6,'R2 retry cap unchanged');
+$h=task($d,$now+1801,array());check(stopped($h,$h->GetDownloadInfo(),'STATE_TERMINAL')&&!$h->calls,'R2 no automatic restart after exhaustion');
+$d=tempDir();$h=task($d,$t,array($e60,response($afHtml),response(page().'<p>already downloading</p>')),$af);check(waiting($h->GetDownloadInfo(),300)&&count($h->calls)===3&&$h->calls[2]['cookie']==='AF=12345'&&rowFor($d)['phase']==='RETRY','R2 R46 and AF reload may enter mixed GET retry');
+$mix=page().'<p>You must wait 15 minutes</p>';
+foreach(array(
+ array(response($mix,200,'',true),'AMBIGUOUS_RESTRICTION'),
+ array(response($mix,200,'',false,$a),'AMBIGUOUS_RESTRICTION'),
+ array(response($mix.$direct),'AMBIGUOUS_RESTRICTION'),
+ array(response($mix.'<meta http-equiv="refresh" content="0;url=/">'),'AMBIGUOUS_RESTRICTION'),
+ array(response($mix.'<form></form>'),'AMBIGUOUS_RESTRICTION'),
+ array(response(str_replace($a,$b,$mix)),'AMBIGUOUS_RESTRICTION'),
+ array(response(str_replace('1 KB','0 KB',$mix)),'AMBIGUOUS_RESTRICTION'),
+ array(response(str_replace('name="dlinline"','name="unknown"',$mix)),'AMBIGUOUS_RESTRICTION'),
+ array(response($mix,429),'AMBIGUOUS_RESTRICTION'),
+ array(response($mix,503),'AMBIGUOUS_RESTRICTION'),
+ array(response($mix.'<p>IP Locked</p>'),'PROVIDER_RESTRICTED'),
+ array(response($mix.'<div class="g-recaptcha"></div>'),'CAPTCHA_REQUIRED'),
+ array(response($mix.'<p>Only premium users</p>'),'PREMIUM_REQUIRED'),
+ array(response($mix.'<p>File is private</p>'),'ACCESS_RESTRICTED'),
+ array(response($mix.'<p>You must wait 2 days</p>'),'INVALID_RETRY_DEADLINE')
+) as $case){$d=tempDir();$h=task($d,$t,array($case[0]));check(stopped($h,$h->GetDownloadInfo(),$case[1])&&count($h->calls)===1&&rowFor($d)['phase']==='STOP','R2 mixed GET retains stop boundary: '.$case[1]);}
+$d=tempDir();$h=task($d,$t,array(response(page())));$h->GetDownloadInfo();$h=task($d,$t+61,array(response($mix)));check(stopped($h,$h->GetDownloadInfo(),'AMBIGUOUS_RESTRICTION')&&count($h->calls)===1&&rowFor($d)['phase']==='STOP','R2 no relaxation of POST mixed form');
+
 define('DOWNLOAD_COUNT','DS_COUNT');define('DOWNLOAD_ISQUERYAGAIN','DS_QUERY');define('DOWNLOAD_ISPARALLELDOWNLOAD','DS_PARALLEL');define('DOWNLOAD_URL','DS_URL');define('DOWNLOAD_FILENAME','DS_FILENAME');define('DOWNLOAD_ERROR','DS_ERROR');define('ERR_FILE_NO_EXIST',114);
 $d=tempDir();$h=task($d,$t,array(response(page())));$r=$h->GetDownloadInfo();check($r['DS_COUNT']===61&&$r['DS_QUERY']===1&&$r['DS_PARALLEL']===0&&!isset($r['DS_URL']),'framework wait constant mapping');$h=task($d,$t+61,array(response($direct)));$r=$h->GetDownloadInfo();check($r['DS_URL']===$link&&$r['DS_FILENAME']==='Synthetic & file.zip'&&$r['DS_PARALLEL']===0,'framework native handoff constant mapping');
 $h=task(tempDir(),$t,array(response('',404)));$r=$h->GetDownloadInfo();check($r===array('DS_ERROR'=>114),'framework terminal error mapping, no marker URL');
