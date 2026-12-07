@@ -1,0 +1,10 @@
+{
+  "name": "ds-transfer-diag",
+  "hostprefix": "ds-transfer-diag.invalid",
+  "displayname": "DS Local Transfer Diagnostic T1",
+  "version": "0.0.1",
+  "authentication": "no",
+  "module": "host.php",
+  "class": "SynoDSTransferDiag",
+  "description": "Temporary local capability and native transfer observation probe; synthetic URLs only."
+}
