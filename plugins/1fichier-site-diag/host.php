@@ -1,10 +1,10 @@
 <?php
-/** M0 A2 R7, read-only affiliate initialization diagnostic; independent PHP 5.6 implementation. */
+/** M0 A2 R8, bounded native-wait and handoff diagnostic; independent PHP 5.6 implementation. */
 class Syno1FichierSiteDiag
 {
     const MARKER = 'https://raw.githubusercontent.com/hwakeyeTW/DownloadStation-Plugins/f6beec39ac2f2ecf4ad8d821268a1d8f340e0006/LICENSE';
     const MAX_BODY = 524288;
-    const DIAG_UA = 'DownloadStation-Plugins/0.0.7 (Synology Download Station; 1fichier diagnostic)';
+    const DIAG_UA = 'DownloadStation-Plugins/0.0.8 (Synology Download Station; 1fichier diagnostic)';
     private $url;
     private $hostInfo;
     private $trace = array('MODULE_LOADED');
@@ -18,6 +18,8 @@ class Syno1FichierSiteDiag
     private $requestEvidence = '';
     private $affiliateCookie = null;
     private $affiliateEvidence = '';
+    private $continuationDir = null;
+    private $continuationPost = null;
     public function __construct($Url, $Username, $Password, $HostInfo) {
         $this->url=$Url; $this->hostInfo=$HostInfo;
     }
@@ -39,7 +41,7 @@ class Syno1FichierSiteDiag
     }
     private function report($s) {
         $this->stage($s);
-        $prefix='A2-DIAG-R7-TLS_'.$this->tlsMode.'-';
+        $prefix='A2-DIAG-R8-TLS_'.$this->tlsMode.'-';
         if (in_array($s,array('UNKNOWN_FORM','NO_DIRECT_URL','LANGUAGE_PROBE','UA_PROBE'),true) && $this->formEvidence!=='') {
             // Bounded fixed vocabulary only. Never expose form values, field names,
             // labels, share IDs, URLs, or the page itself in the GUI marker.
@@ -378,6 +380,10 @@ AF_PATTERN;
     // Never present it as a modern browser or replay a restriction response.
     protected function userAgent() { return self::DIAG_UA; }
     protected function readOnlyProbe() { return true; }
+    // Historical regression subclasses disable this new production path.
+    protected function continuationEnabled() { return true; }
+    protected function waitDirectory() { return '/tmp/ds-1fichier-site-diag-r8'; }
+    protected function now() { return time(); }
     protected function configuredAgentKind($value) {
         if ($value===null) return 'NONE';
         if (!is_string($value) || $value==='') return 'UNKNOWN';
@@ -531,6 +537,7 @@ PEM;
     protected function affiliateRequestCookie($url,$post=null,$metadata=false) {
         if ($this->affiliateCookie===null) return null;
         $share=$this->share($url);
+        if (!$metadata && $post===array() && $this->continuationPost!==null && $url===$this->continuationPost && $share && $share['af']===null && !$share['languageProbe']) return 'AF='.$this->affiliateCookie;
         if ($post!==null || $metadata || $url!==$this->url || !$share || $share['af']!==$this->affiliateCookie || $share['languageProbe']) return false;
         return 'AF='.$this->affiliateCookie;
     }
@@ -571,8 +578,9 @@ PEM;
         if ($affiliate!==null) $opts[CURLOPT_COOKIE]=$affiliate;
         if (!curl_setopt_array($this->curl,$opts)) return array('error'=>'CURL_SETUP_ERROR');
         // No verbose output or raw header logging. Capture the initial GET
-        // only, not POSTs with session state; an unavailable option is benign.
-        $capture=$post===null && !$metadata && defined('CURLINFO_HEADER_OUT') && @curl_setopt($this->curl,CURLINFO_HEADER_OUT,true);
+        // and the one authorized empty countdown POST; no raw logging.
+        $checkWire=!$metadata && ($post===null || ($post===array() && $this->continuationPost===$url));
+        $capture=$checkWire && defined('CURLINFO_HEADER_OUT') && @curl_setopt($this->curl,CURLINFO_HEADER_OUT,true);
         $ok=curl_exec($this->curl); $code=(int)curl_getinfo($this->curl,CURLINFO_HTTP_CODE); $errno=(int)curl_errno($this->curl);
         // Known error/redirect status remains meaningful if the body was deliberately stopped.
         $knownStatus=($code>=300&&$code<400)||in_array($code,array(401,403,404,410,429,503),true);
@@ -590,10 +598,10 @@ PEM;
             'content_type'=>isset($headers['content-type'])?$headers['content-type']:'','content_encoding'=>isset($headers['content-encoding'])?$headers['content-encoding']:'',
             'received_bytes'=>defined('CURLINFO_SIZE_DOWNLOAD')?curl_getinfo($this->curl,CURLINFO_SIZE_DOWNLOAD):null,
             'content_length'=>isset($headers['content-length'])?$headers['content-length']:'');
-        if ($post===null && !$metadata) {
+        if ($checkWire) {
             $e=defined('CURLINFO_EFFECTIVE_URL')?curl_getinfo($this->curl,CURLINFO_EFFECTIVE_URL):null;
             $header=$capture?curl_getinfo($this->curl,CURLINFO_HEADER_OUT):null;
-            $proof=$this->inspectRequest($url,false,$e,$header,$this->userAgent(),'PLUGIN');
+            $proof=$this->inspectRequest($url,$post!==null,$e,$header,$this->userAgent(),'PLUGIN');
             $r['request_evidence']=$proof['code']; $r['request_mismatch']=$proof['mismatch']; $r['affiliate_cookie_proof']=$proof['affiliate_cookie_proof'];
         }
         // Do not retain header capture for subsequent POST requests.
@@ -618,14 +626,180 @@ PEM;
         return false;
     }
     public function GetDownloadInfo() {
-        $this->affiliateEvidence='';
+        $this->trace=array('MODULE_LOADED'); $this->cookieSeen=false;
+        $this->tlsMode='DEFAULT'; $this->fallbackAttempted=false;
+        $this->formEvidence=''; $this->pageEvidence=''; $this->requestEvidence=''; $this->affiliateEvidence='';
         try {
-            try { return $this->run(); } catch (Exception $e) { return $this->report('RUNTIME_ERROR'); }
+            try {
+                $share=$this->share($this->url);
+                if ($share && !$share['languageProbe'] && $this->readOnlyProbe() && $this->continuationEnabled()) return $this->withWaitState($share);
+                return $this->run();
+            } catch (Exception $e) { return $this->report('RUNTIME_ERROR'); }
         } finally {
             $this->closeTransport();
             if ($this->caFile!==null) { @unlink($this->caFile); $this->caFile=null; }
-            $this->affiliateCookie=null;
+            $this->affiliateCookie=null; $this->continuationPost=null; $this->continuationDir=null;
         }
+    }
+    // M0 only: a single outstanding diagnostic task, not a general scheduler.
+    // A private record survives DSM's native requery without storing a cookie jar,
+    // download ticket, raw HTML or raw URL. The exact input hash binds reentry.
+    private function withWaitState($share) {
+        $dir=$this->waitDirectory();
+        if (!is_dir($dir)) @mkdir($dir,0700);
+        clearstatcache(true,$dir);
+        if (is_link($dir) || !is_dir($dir) || (fileperms($dir)&0777)!==0700 ||
+            (function_exists('posix_geteuid') && fileowner($dir)!==posix_geteuid())) return $this->report('WAIT_STATE_DIRECTORY');
+        $lockPath=$dir.'/.lock';
+        if (is_link($lockPath) || (file_exists($lockPath) && !is_file($lockPath))) return $this->report('WAIT_STATE_LOCK');
+        $old=umask(0077); $lock=@fopen($lockPath,'c+'); umask($old);
+        if (!$lock) return $this->report('WAIT_STATE_LOCK');
+        if (!flock($lock,LOCK_EX|LOCK_NB)) { fclose($lock); return $this->report('WAIT_STATE_BUSY'); }
+        try {
+            $this->continuationDir=$dir;
+            $path=$dir.'/pending.json'; clearstatcache(true,$path);
+            if (is_link($path)) return $this->report('WAIT_STATE_INVALID');
+            if (!file_exists($path)) return $this->run();
+            if (!is_file($path) || (fileperms($path)&0777)!==0600 || filesize($path)>2048) return $this->report('WAIT_STATE_INVALID');
+            $s=json_decode(@file_get_contents($path),true);
+            if (!$this->validState($s)) return $this->report('WAIT_STATE_INVALID');
+            $now=$this->now();
+            if ($now>$s['expires']) {
+                if (!@unlink($path)) return $this->report('WAIT_STATE_INVALID');
+                return $this->report('WAIT_STATE_EXPIRED');
+            }
+            if ($s['key']!==hash('sha256',$share['url'])) return $this->report('WAIT_OTHER_TASK');
+            if ($s['phase']==='SPENT') return $this->report('WAIT_ALREADY_CONSUMED');
+            if ($now<$s['start']) return $this->report('WAIT_CLOCK_CHANGED');
+            if ($now<$s['due']) {
+                if ($s['early']>=3) { $s['phase']='SPENT'; $s['name']='spent'; if (!$this->saveWait($s)) return $this->report('WAIT_STATE_SAVE'); return $this->report('WAIT_EARLY_LIMIT'); }
+                ++$s['early']; if (!$this->saveWait($s)) return $this->report('WAIT_STATE_SAVE');
+                return $this->nativeWait($s['due']-$now);
+            }
+            // Consume before POST: a crash or network failure must not replay it.
+            $consumed=$s; $consumed['phase']='SPENT'; $consumed['name']='spent';
+            if (!$this->saveWait($consumed)) return $this->report('WAIT_STATE_SAVE');
+            return $this->resumeWait($share,$s);
+        } finally { flock($lock,LOCK_UN); fclose($lock); $this->continuationDir=null; }
+    }
+    private function validState($s) {
+        return is_array($s) && isset($s['key'],$s['start'],$s['due'],$s['expires'],$s['early'],$s['phase'],$s['name'],$s['tls'],$s['af']) &&
+            is_string($s['key']) && preg_match('/\A[0-9a-f]{64}\z/D',$s['key']) &&
+            is_int($s['start']) && is_int($s['due']) && is_int($s['expires']) && $s['start']>0 &&
+            $s['due']>$s['start'] && $s['due']-$s['start']<=1801 && $s['expires']===$s['due']+900 &&
+            is_int($s['early']) && $s['early']>=0 && $s['early']<=3 && in_array($s['phase'],array('PENDING','SPENT'),true) &&
+            $this->filename($s['name'])!==false && in_array($s['tls'],array('DEFAULT','R46'),true) && is_bool($s['af']);
+    }
+    private function saveWait($s) {
+        $data=json_encode($s);
+        if (!is_string($data) || strlen($data)>2048 || !$this->validState($s)) return false;
+        $dir=$this->continuationDir; $tmp=@tempnam($dir,'write-');
+        if ($tmp===false || dirname($tmp)!==$dir) { if ($tmp!==false) @unlink($tmp); return false; }
+        $ok=@chmod($tmp,0600) && @file_put_contents($tmp,$data)===strlen($data) && @rename($tmp,$dir.'/pending.json');
+        if (!$ok) @unlink($tmp); return $ok;
+    }
+    private function nativeWait($seconds) {
+        $r=array($this->key('DOWNLOAD_COUNT','count')=>$seconds,$this->key('DOWNLOAD_ISQUERYAGAIN','isqueryagain')=>1,
+            $this->key('DOWNLOAD_ISPARALLELDOWNLOAD','isparalleldownload')=>0);
+        if (defined('INFO_NAME') && is_array($this->hostInfo) && isset($this->hostInfo[constant('INFO_NAME')])) $r[constant('INFO_NAME')]=$this->hostInfo[constant('INFO_NAME')];
+        return $r;
+    }
+    // This first transfer experiment is deliberately restricted to small files
+    // by displayed metadata. The display value is not a verified byte length.
+    private function smallTestSize($size) {
+        if (!is_string($size) || !preg_match('/\A([0-9]{1,8}(?:\.[0-9]{1,3})?)\s*(bytes?|ki?b|mi?b)\z/iD',$size,$m)) return false;
+        $unit=strtolower($m[2]); $scale=($unit==='kb'||$unit==='kib')?1024:(($unit==='mb'||$unit==='mib')?1048576:1);
+        $n=(float)$m[1]*$scale; return $n>0 && $n<=16777216;
+    }
+    // Authorize only the actual observed empty POST form, not the looser R4
+    // observational parser. Preserve HTTPS and leave both optional controls off.
+    private function exactCountdownForm($html,$share) {
+        $clean=$this->markup($html);
+        if (!is_string($clean) || preg_match_all('~<form\b([^>]*)>(.*?)</form\s*>~is',$clean,$forms,PREG_SET_ORDER)!==1 ||
+            preg_match_all('~<form\b~i',$clean,$unused)!==1) return false;
+        $a=$this->attrs($forms[0][1]); $inner=$forms[0][2];
+        if (!$a || !isset($a['id'],$a['method'],$a['action']) || $a['id']!=='f1' || strtolower($a['method'])!=='post' ||
+            $a['action']!=='https://1fichier.com/?'.$share['id'] || array_diff(array_keys($a),array('id','method','action','class','style','accept-charset','enctype')) ||
+            (isset($a['accept-charset']) && strtolower($a['accept-charset'])!=='utf-8') ||
+            (isset($a['enctype']) && strtolower($a['enctype'])!=='application/x-www-form-urlencoded')) return false;
+        if (preg_match('~<(?:select|textarea|iframe|object|embed|fieldset|form)\b|\b(?:form|formaction|formmethod|formenctype|formtarget|formnovalidate|on[a-z]+)\s*=~i',$inner)) return false;
+        // No extra controls, including external form-associated controls.
+        if (preg_match('~\bform\s*=~i',$clean) || preg_match_all('~<input\b([^>]*)>~i',$clean,$allInputs)!==2 ||
+            preg_match_all('~<input\b([^>]*)>~i',$inner,$inputs,PREG_SET_ORDER)!==2) return false;
+        $names=array(); foreach ($inputs as $input) {
+            $x=$this->attrs($input[1]);
+            if (!$x || !isset($x['name'],$x['type']) || strtolower($x['type'])!=='checkbox' || array_diff(array_keys($x),array('name','type','value','class','style','id')) ||
+                !in_array($x['name'],array('dl_no_ssl','dlinline'),true) || isset($names[$x['name']])) return false;
+            $names[$x['name']]=true;
+        }
+        if (preg_match_all('~<button\b([^>]*)>(.*?)</button\s*>~is',$inner,$buttons,PREG_SET_ORDER)!==1) return false;
+        $b=$this->attrs($buttons[0][1]);
+        if (!$b || !isset($b['id'],$b['disabled']) || $b['id']!=='dlw' || $this->visible($buttons[0][2])!=='Free download' ||
+            array_diff(array_keys($b),array('id','disabled','class','style','type')) || (isset($b['type']) && strtolower($b['type'])!=='submit')) return false;
+        // The observed timer decrements once per 1000 ms and installs the
+        // click handler only at completion. A different layout is read-only.
+        if (!preg_match_all('~<script\b([^>]*)>(.*?)</script\s*>~is',$html,$scripts,PREG_SET_ORDER)) return false;
+        $matches=0;
+        $pattern=<<<'TIMER_PATTERN'
+~\bvar\s+ct\s*=\s*[1-9][0-9]{0,4}\s*;\s*function\s+ctt\s*\(\s*\)\s*\{\s*if\s*\(\s*ct\s*>\s*0\s*\)\s*\{\s*ct--\s*;\s*\$\(['"]#dlw['"]\)\.html\(\s*['"][^'"\r\n]{1,100}['"]\s*\+\s*ct\s*\)\s*;\s*if\s*\(\s*ct\s*>\s*0\s*\)\s*\{\s*setTimeout\(\s*['"]ctt\(\)['"]\s*,\s*1000\s*\)\s*;\s*\}\s*else\s*\{\s*\$\(['"]#dlw['"]\)\.html\(\s*['"]Start download['"]\s*\)\s*;\s*\$\(['"]#dlw['"]\)\.removeAttr\(\s*['"]disabled['"]\s*\)\s*\.click\(\s*function\s*\(\s*\)\s*\{\s*\$\(['"]#f1['"]\)\.submit\(\)\s*;\s*\}\s*\)\s*;\s*\}\s*\}\s*\}\s*;~s
+TIMER_PATTERN;
+        foreach ($scripts as $script) {
+            if (!preg_match($pattern,$script[2])) continue;
+            $x=$this->attrs($script[1]);
+            if ($x===false || isset($x['src'])) return false;
+            ++$matches;
+        }
+        if ($matches!==1) return false;
+        return true;
+    }
+    private function beginWait($r,$share,$plan) {
+        if (!preg_match('/\ACOUNTDOWN_S([1-9][0-9]{0,4})\z/D',$plan['code'],$m) || (int)$m[1]>1800 || !$this->exactCountdownForm($r['body'],$share)) return $this->report('WAIT_FORM_UNCONFIRMED');
+        $meta=$plan['meta'];
+        if (!$meta || $this->filename($meta['name'])===false || !$this->smallTestSize($meta['size'])) return $this->report('WAIT_SMALL_TEST_REQUIRED');
+        // R7 proved AF-only continuation. A Set-Cookie or any other session
+        // dependency is not covered by this experiment; do not invent it.
+        $af=$share['af']!==null;
+        if ($this->cookieSeen || !empty($r['cookie'])) return $this->report('WAIT_SESSION_UNCONFIRMED');
+        if ($af && ($this->affiliateEvidence!=='AF_DONE_C1' || !isset($r['affiliate_cookie_proof']) || $r['affiliate_cookie_proof']!=='1')) return $this->report('WAIT_AF_UNCONFIRMED');
+        $wire='E1-Q1-H1-UA_PLUGIN-CK'.($af?'1':'0');
+        if (!isset($r['request_evidence']) || $r['request_evidence']!==$wire) return $this->report('WAIT_WIRE_UNCONFIRMED');
+        if (!in_array($this->tlsMode,array('DEFAULT','R46'),true)) return $this->report('WAIT_TLS_UNCONFIRMED');
+        $start=$this->now(); $due=$start+(int)$m[1]+1;
+        $state=array('key'=>hash('sha256',$share['url']),'start'=>$start,'due'=>$due,'expires'=>$due+900,'early'=>0,'phase'=>'PENDING','name'=>$meta['name'],'tls'=>$this->tlsMode,'af'=>$af);
+        if (!$this->saveWait($state)) return $this->report('WAIT_STATE_SAVE');
+        return $this->nativeWait($due-$start);
+    }
+    private function resumeWait($share,$s) {
+        if ($s['af']!==($share['af']!==null)) return $this->report('WAIT_STATE_MISMATCH');
+        $this->tlsMode=$s['tls']; $this->fallbackAttempted=true;
+        if ($s['tls']==='R46') {
+            $this->caFile=$this->prepareRootCa();
+            if ($this->caFile===false) { $this->caFile=null; return $this->report('TLS_CA_FILE_FAILED'); }
+        }
+        $this->affiliateCookie=$s['af']?$share['af']:null;
+        $this->continuationPost='https://1fichier.com/?'.$share['id'];
+        $this->stage('WAIT_REENTRY');
+        $r=$this->request($this->continuationPost,array());
+        $err=$this->status($r); if ($err) return $this->report($err);
+        if ($r['code']!==200) return $this->report('WAIT_POST_UNEXPECTED_STATUS');
+        if (!empty($r['request_mismatch']) || !isset($r['request_evidence']) || $r['request_evidence']!=='E1-Q1-H1-UA_PLUGIN-CK'.($s['af']?'1':'0') ||
+            ($s['af'] && (!isset($r['affiliate_cookie_proof']) || $r['affiliate_cookie_proof']!=='1'))) return $this->report('WAIT_POST_WIRE_UNCONFIRMED');
+        if ($this->cookieSeen || !empty($r['cookie'])) return $this->report('WAIT_POST_SESSION_UNCONFIRMED');
+        if ($this->countdown($r['body'],$share['url'])!==false) return $this->report('WAIT_POST_COUNTDOWN_AGAIN');
+        $clean=$this->markup($r['body']); $links=array();
+        if (is_string($clean) && preg_match_all('~<a\b([^>]*)>(.*?)</a\s*>~is',$clean,$anchors,PREG_SET_ORDER)) foreach ($anchors as $anchor) {
+            if ($this->visible($anchor[2])!=='Start your download') continue;
+            $a=$this->attrs($anchor[1]);
+            if (!$a || !isset($a['href']) || array_diff(array_keys($a),array('href','class','style','id','title'))) return $this->report('WAIT_POST_LINK_UNCONFIRMED');
+            $d=$this->direct($a['href']); if ($d===false) return $this->report('WAIT_POST_LINK_UNCONFIRMED');
+            $links[]=$d;
+        }
+        if (count($links)!==1) return $this->report('WAIT_POST_LINK_UNCONFIRMED');
+        if (!$this->resolve(parse_url($links[0],PHP_URL_HOST))) return $this->report('DIRECT_DNS_OR_ADDRESS_REJECTED');
+        // Native transfer trial: no prefetch, no cookies forwarded to CDN,
+        // no assertion that the engine inherits resolver TLS or DNS policy.
+        $this->stage('DIRECT_URL_READY'); $this->stage('HANDOFF_READY');
+        return $this->handoff($links[0],$s['name']);
     }
     private function run() {
         $share=$this->share($this->url);
@@ -661,6 +835,10 @@ PEM;
                 $this->affiliateEvidence=isset($r['affiliate_cookie_proof'])&&$r['affiliate_cookie_proof']==='1'?'AF_DONE_C1':'AF_DONE_CX';
                 $this->stage('AF_RELOAD_PAGE');
             }
+        }
+        if ($this->continuationDir!==null) {
+            $plan=$this->countdown($r['body'],$share['url']);
+            if ($plan!==false) return $this->beginWait($r,$share,$plan);
         }
         $countdown=$this->stopCountdown($r,$share['url'],0); if ($countdown!==false) return $countdown;
         $meta=$this->metadata($r['body']);

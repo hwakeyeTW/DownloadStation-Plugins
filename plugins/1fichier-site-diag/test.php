@@ -41,6 +41,7 @@ $h=site(array(response($meta.str_replace('value="Download"','value="Download" on
 // R2: simulate transport outcomes while exercising the real fallback controller,
 // private CA file creation, fingerprint validation and cleanup. No live HTTP.
 class TlsTest extends Syno1FichierSiteDiag {
+    protected function continuationEnabled(){return false;}
     protected function readOnlyProbe(){return false;} // historical R1-R5 flow regression only
     public $responses=array(); public $calls=array(); public $events=array(); public $failCa=false; public $badPem=false;
     protected function rootPem(){return $this->badPem?'invalid certificate':parent::rootPem();}
@@ -100,14 +101,14 @@ foreach(array(
     array($form.$form,'V2-F1_OK_C2_AS-F2_OK_C2_AS')
 ) as $c){
     $h=site(array(response($meta.$c[0])));$r=$h->GetDownloadInfo();
-    check(diag($r,'A2-DIAG-R7-TLS_DEFAULT-UNKNOWN_FORM-')&&diag($r,$c[1])&&count($h->calls)===1&&strlen($r['filename'])<=240&&strpos($r['filename'],'SECRET')===false&&strpos($r['filename'],'AbCd123456')===false,'bounded private form evidence: '.$c[1]);
+    check(diag($r,'A2-DIAG-R8-TLS_DEFAULT-UNKNOWN_FORM-')&&diag($r,$c[1])&&count($h->calls)===1&&strlen($r['filename'])<=240&&strpos($r['filename'],'SECRET')===false&&strpos($r['filename'],'AbCd123456')===false,'bounded private form evidence: '.$c[1]);
 }
 $h=site(array(response($meta.$form),response('<form method="post"><button>Show the download link</button></form>')));$r=$h->GetDownloadInfo();
 check(diag($r,'UNKNOWN_FORM-P1-')&&diag($r,'NO_T_C1_SB')&&count($h->calls)===2,'phase-one rejection distinguished without extra POST');
 $h=site(array(response(str_repeat('<form method="get"><button>Search</button></form>',10).'<form method="post"><input type="hidden" name="privateSECRET" value="privateTOKEN"><button>Download</button></form>')));$r=$h->GetDownloadInfo();
 check(diag($r,'O11-F11-V0-F11_HIDDEN_OTHER_C2_SUB')&&count($h->calls)===1&&strlen($r['filename'])<=240&&strpos(json_encode(array($r,$h->events)),'private')===false,'POST candidates prioritized over unrelated GET forms; no secrets');
 $h=tlsSite(array($e60,response($meta.str_replace('name="adz"','name="secretFIELD"',$form))));$r=$h->GetDownloadInfo();
-check(diag($r,'A2-DIAG-R7-TLS_R46-UNKNOWN_FORM-P0-')&&diag($r,'HIDDEN_OTHER')&&count($h->calls)===2&&!file_exists($h->calls[1]['ca']),'R46 success retained with precise form rejection and no POST');
+check(diag($r,'A2-DIAG-R8-TLS_R46-UNKNOWN_FORM-P0-')&&diag($r,'HIDDEN_OTHER')&&count($h->calls)===2&&!file_exists($h->calls[1]['ca']),'R46 success retained with precise form rejection and no POST');
 // R4: classify the page, not its private contents; no extra HTTP requests.
 function pageResponse($body,$ct='text/html; charset=UTF-8',$ce='') {
     $r=response($body); $r['content_type']=$ct; $r['content_encoding']=$ce; return $r;
@@ -135,12 +136,12 @@ foreach(array(
     array('<form method="post">', 'text/html', '', 'O1-F0-UNCLOSED', 'RF1')
 ) as $c) {
     $h=site(array(pageResponse($c[0],$c[1],$c[2]))); $r=$h->GetDownloadInfo();
-    check(diag($r,'A2-DIAG-R7-TLS_DEFAULT-UNKNOWN_FORM-')&&diag($r,$c[3])&&diag($r,$c[4])&&diag($r,'HTTP_200-B')&&count($h->calls)===1&&strlen($r['filename'])<=240&&strpos(json_encode(array($r,$h->events)),'PRIVATESECRET')===false,'bounded page profile: '.$c[3].' / '.$c[4]);
+    check(diag($r,'A2-DIAG-R8-TLS_DEFAULT-UNKNOWN_FORM-')&&diag($r,$c[3])&&diag($r,$c[4])&&diag($r,'HTTP_200-B')&&count($h->calls)===1&&strlen($r['filename'])<=240&&strpos(json_encode(array($r,$h->events)),'PRIVATESECRET')===false,'bounded page profile: '.$c[3].' / '.$c[4]);
 }
 $h=site(array(pageResponse("\x1f\x8b\xff",'text/html','gzip')));$r=$h->GetDownloadInfo();
 check(diag($r,'INVALID_PAGE_ENCODING')&&diag($r,'B3-VX-RXX-CLX-CT_HTML-ENC_GZIP-K_NON_UTF8')&&count($h->calls)===1,'invalid encoded body reported without decoding or new request');
 $h=tlsSite(array($e60,pageResponse('<html><p>1fichier download options</p></html>')));$r=$h->GetDownloadInfo();
-check(diag($r,'A2-DIAG-R7-TLS_R46-UNKNOWN_FORM-P0-O0-F0-NO_FORM-HTTP_200')&&diag($r,'H_DS')&&count($h->calls)===2&&!file_exists($h->calls[1]['ca']),'R3 NAS-shaped case: R46 and P0 profile; no POST');
+check(diag($r,'A2-DIAG-R8-TLS_R46-UNKNOWN_FORM-P0-O0-F0-NO_FORM-HTTP_200')&&diag($r,'H_DS')&&count($h->calls)===2&&!file_exists($h->calls[1]['ca']),'R3 NAS-shaped case: R46 and P0 profile; no POST');
 $h=site(array(response($meta.$form),pageResponse('<p>Download options</p>')));$r=$h->GetDownloadInfo();
 check(diag($r,'UNKNOWN_FORM-P1-O0-F0-NO_FORM-HTTP_200')&&count($h->calls)===2,'second-stage missing form profile, no additional POST');
 $h=site(array(response($meta.$form),response($form2),pageResponse('<p>Download options</p>')));$r=$h->GetDownloadInfo();
@@ -184,7 +185,7 @@ check(diag($r,'CAPTCHA_REQUIRED')&&count($h->calls)===1,'captcha takes precedenc
 $h=site(array(response($meta.$form),pageResponse($timed)));$r=$h->GetDownloadInfo();
 check(diag($r,'COUNTDOWN_S60_P1')&&count($h->calls)===2,'post-response countdown also stops before another POST');
 $h=tlsSite(array($e60,pageResponse($timed)));$r=$h->GetDownloadInfo();
-check(diag($r,'A2-DIAG-R7-TLS_R46-COUNTDOWN_S60_P0')&&count($h->calls)===2&&$h->calls[1]['post']===null&&!file_exists($h->calls[1]['ca']),'verified TLS fallback and countdown stop preserved');
+check(diag($r,'A2-DIAG-R8-TLS_R46-COUNTDOWN_S60_P0')&&count($h->calls)===2&&$h->calls[1]['post']===null&&!file_exists($h->calls[1]['ca']),'verified TLS fallback and countdown stop preserved');
 $rr=pageResponse('');$rr['received_bytes']=13343.0;$rr['content_length']='13343';$h=site(array($rr));$r=$h->GetDownloadInfo();
 check(diag($r,'B0-V0-RX13343-CL13343')&&diag($r,'K_EMPTY')&&count($h->calls)===1,'received bytes and callback body mismatch observable');
 $rr=pageResponse('plain text','text/html','gzip');$rr['received_bytes']=30.0;$rr['content_length']='30';$h=site(array($rr));$r=$h->GetDownloadInfo();
@@ -251,6 +252,7 @@ foreach(array('&lg=fr','&lg=EN','&lg=en&lg=en','&lg=en&af=123','&af=123&lg=en&ot
 }
 // R6: exercise the production read-only decision, not the legacy test override.
 class R6Probe extends Syno1FichierSiteDiag {
+    protected function continuationEnabled(){return false;}
     public $responses=array(); public $calls=array(); public $events=array();
     protected function request($url,$post=null,$metadata=false){$this->calls[]=array($url,$post,$metadata);return array_shift($this->responses);}
     protected function diagnostic($s){$this->events[]=$s;}
@@ -260,7 +262,7 @@ class R6Probe extends Syno1FichierSiteDiag {
 }
 function r6site($response,$u){$h=new R6Probe($u,'','',array());$h->responses=array($response);return $h;}
 $probe=r6site(response(''),$u);
-check($probe->ua()===Syno1FichierSiteDiag::DIAG_UA&&strpos($probe->ua(),'DownloadStation-Plugins/0.0.7')===0,'R6 uses honest product identity');
+check($probe->ua()===Syno1FichierSiteDiag::DIAG_UA&&strpos($probe->ua(),'DownloadStation-Plugins/0.0.8')===0,'R6 uses honest product identity');
 foreach(array(array(null,'NONE'),array('','UNKNOWN'),array('Mozilla/4.0 (compatible; MSIE 6.1; Windows XP)','IE61'),array('MSIE 8.0; Windows NT 5.1','LEGACY'),array('Modern-PRIVATESECRET','OTHER')) as $c)check($probe->kind($c[0])===$c[1],'fixed installed UA classification '.$c[1]);
 $proof=$probe->proof($u,"GET $target HTTP/1.1\r\nHost: 1fichier.com\r\nUser-Agent: ".$probe->ua()."\r\n\r\n");
 check($proof['code']==='E1-Q1-H1-UA_PLUGIN-CK0'&&!$proof['mismatch'],'outgoing product UA proof');
@@ -271,7 +273,7 @@ foreach(array(array($meta.$form,'UA_PROBE'),array($meta.$anchor,'UA_PROBE'),arra
 $h=r6site(response('',302,$link),$u);check(diag($h->GetDownloadInfo(),'SHARE_REDIRECT_OR_UNEXPECTED_STATUS')&&count($h->calls)===1,'R6 does not follow or hand off initial redirects');
 $rr=response($meta.$form);$rr['request_evidence']='E1-Q0-H1-UA_PLUGIN-CK0';$rr['request_mismatch']=true;$h=r6site($rr,$u);check(diag($h->GetDownloadInfo(),'REQUEST_MISMATCH')&&count($h->calls)===1,'R6 request mismatch remains fail closed');
 class R6TlsProbe extends TlsTest {protected function readOnlyProbe(){return true;}}
-$h=new R6TlsProbe($u,'','',array());$h->responses=array($e60,pageResponse($meta.$form));$r=$h->GetDownloadInfo();check(diag($r,'A2-DIAG-R7-TLS_R46-UA_PROBE')&&count($h->calls)===2&&$h->calls[0]['post']===null&&$h->calls[1]['post']===null&&!file_exists($h->calls[1]['ca']),'R6 verified fallback without any POST or site handoff');
+$h=new R6TlsProbe($u,'','',array());$h->responses=array($e60,pageResponse($meta.$form));$r=$h->GetDownloadInfo();check(diag($r,'A2-DIAG-R8-TLS_R46-UA_PROBE')&&count($h->calls)===2&&$h->calls[0]['post']===null&&$h->calls[1]['post']===null&&!file_exists($h->calls[1]['ca']),'R6 verified fallback without any POST or site handoff');
 // R7: independently constructed, synthetic referral bootstrap fixture.
 $afJs=<<<'JS'
 if (window.top != window.self || window.innerWidth < 300 || window.innerHeight < 300) {
@@ -301,7 +303,7 @@ class AffiliateProbe extends R6Probe {
 }
 function afSite($responses,$url='https://1fichier.com/?AbCd123456&af=12345'){$h=new AffiliateProbe($url,'','',array());$h->responses=$responses;return $h;}
 $h=afSite(array(pageResponse($afHtml),pageResponse($timed)));$r=$h->GetDownloadInfo();
-check(diag($r,'A2-DIAG-R7-TLS_DEFAULT-COUNTDOWN_S60_P0')&&diag($r,'AF_DONE_C1')&&diag($r,'M11')&&diag($r,'CK1')&&count($h->calls)===2&&$h->calls[0]===array($u,null,false)&&$h->calls[1]===$h->calls[0]&&$h->cookies===array(null,'AF=12345'),'recognized referral initialization: same URL, exact AF, one reload, countdown stop');
+check(diag($r,'A2-DIAG-R8-TLS_DEFAULT-COUNTDOWN_S60_P0')&&diag($r,'AF_DONE_C1')&&diag($r,'M11')&&diag($r,'CK1')&&count($h->calls)===2&&$h->calls[0]===array($u,null,false)&&$h->calls[1]===$h->calls[0]&&$h->cookies===array(null,'AF=12345'),'recognized referral initialization: same URL, exact AF, one reload, countdown stop');
 check($h->foreignCheck===array(false,false,false,false)&&$h->pending($u)===null,'affiliate cookie cannot leave exact GET scope; cleared after invocation');
 check(strlen($r['filename'])<=240&&strpos($r['filename'],'12345')===false&&strpos(json_encode($h->events),'12345')===false&&strpos($r['filename'],'AbCd123456')===false,'affiliate value and share identifier not exposed');
 foreach(array(
@@ -338,6 +340,98 @@ class AffiliateTlsProbe extends R6TlsProbe {
 $rr=pageResponse($timed);$rr['request_evidence']='E1-Q1-H1-UA_PLUGIN-CK1';$rr['affiliate_cookie_proof']='1';
 $h=new AffiliateTlsProbe($u,'','',array());$h->responses=array($e60,pageResponse($afHtml),$rr);$r=$h->GetDownloadInfo();check(diag($r,'TLS_R46-COUNTDOWN_S60_P0')&&diag($r,'AF_DONE_C1')&&count($h->calls)===3&&$h->afCookies===array(null,null,'AF=12345')&&$h->calls[1]['ca']===$h->calls[2]['ca']&&!file_exists($h->calls[1]['ca']),'verified R46 fallback preserved across AF reload; exact request count and cleanup');
 $h=new AffiliateTlsProbe($u,'','',array());$h->responses=array(pageResponse($afHtml),$e60);$r=$h->GetDownloadInfo();check(diag($r,'CURL_ERRNO_60')&&count($h->calls)===2&&$h->calls[1]['ca']===null,'no second TLS trust attempt after first HTTP response');
+// R8: exercise the new installed-path controller across independent objects.
+// The transport is synthetic; actual time and network are not advanced here.
+class R8Probe extends Syno1FichierSiteDiag {
+    public $responses=array(),$calls=array(),$events=array(),$clock=1000000,$dir,$dns=true,$failCa=false,$wireOverride=null;
+    protected function waitDirectory(){return $this->dir;}
+    protected function now(){return $this->clock;}
+    protected function diagnostic($s){$this->events[]=$s;}
+    protected function resolve($host){return $this->dns?'8.8.8.8':false;}
+    protected function prepareRootCa(){return $this->failCa?false:parent::prepareRootCa();}
+    protected function requestOnce($url,$post=null,$metadata=false,$caFile=null){
+        $c=$this->affiliateRequestCookie($url,$post,$metadata);
+        $this->calls[]=array('url'=>$url,'post'=>$post,'meta'=>$metadata,'cookie'=>$c,'ca'=>$caFile);
+        if ($c===false) return array('error'=>'AF_COOKIE_SCOPE_REJECTED');
+        $r=array_shift($this->responses); if($r instanceof Exception)throw $r;
+        if (!is_array($r)) throw new Exception('Unexpected test request');
+        if (isset($r['body'])) {
+            $wire=$this->wireOverride===null?$c:$this->wireOverride;
+            $method=$post===null?'GET':'POST';
+            $header=$method.' '.substr($url,strlen('https://1fichier.com'))." HTTP/1.1\r\nHost: 1fichier.com\r\nUser-Agent: ".$this->userAgent()."\r\n".($wire!==null?'Cookie: '.$wire."\r\n":'')."\r\n";
+            $p=$this->inspectRequest($url,$post!==null,$url,$header,$this->userAgent(),'PLUGIN');
+            if(!isset($r['request_evidence']))$r['request_evidence']=$p['code'];
+            if(!isset($r['request_mismatch']))$r['request_mismatch']=$p['mismatch'];
+            if(!isset($r['affiliate_cookie_proof']))$r['affiliate_cookie_proof']=$p['affiliate_cookie_proof'];
+        }
+        return $r;
+    }
+}
+function r8dir(){ $p=tempnam(sys_get_temp_dir(),'r8-test-'); if(!$p||!unlink($p)||!mkdir($p,0700))throw new Exception('test directory'); register_shutdown_function(function()use($p){foreach(glob($p.'/*') as $f)@unlink($f);@unlink($p.'/.lock');@rmdir($p);});return $p; }
+function r8site($dir,$clock,$responses,$url='https://1fichier.com/?AbCd123456&af=12345'){$h=new R8Probe($url,'','',array());$h->dir=$dir;$h->clock=$clock;$h->responses=$responses;return $h;}
+function r8wait($r,$seconds){return isset($r['count'],$r['isqueryagain'],$r['isparalleldownload'])&&$r['count']===$seconds&&$r['isqueryagain']===1&&$r['isparalleldownload']===0&&!isset($r['downloadurl']);}
+$r8timer='<script>var ct = 60; function ctt(){ if(ct > 0) { ct--; $("#dlw").html("Waiting &#x23F3; " + ct); if(ct > 0) { setTimeout("ctt()", 1000); } else { $("#dlw").html("Start download"); $("#dlw").removeAttr("disabled").click(function() { $("#f1").submit(); }); }}}; </script>';
+$r8form=str_replace('4.55 GB','1 KB',$timerForm);
+$r8page=$r8timer.$r8form;
+$r8direct='<p>Guest, with limited speed.</p><a class="ok btn-general btn-orange" href="'.$link.'">Start your download</a>';
+$d=r8dir(); $t=1000000;
+$h=r8site($d,$t,array($e60,pageResponse($afHtml),pageResponse($r8page)));$r=$h->GetDownloadInfo();
+check(r8wait($r,61)&&count($h->calls)===3&&$h->calls[2]['cookie']==='AF=12345'&&$h->calls[2]['post']===null,'R8 native wait after verified AF/R46, no early POST');
+$state=json_decode(file_get_contents($d.'/pending.json'),true);check((fileperms($d.'/pending.json')&0777)===0600&&$state['phase']==='PENDING'&&$state['tls']==='R46'&&$state['af']===true&&$state['due']===$t+61&&strpos(file_get_contents($d.'/pending.json'),'AbCd123456')===false&&strpos(file_get_contents($d.'/pending.json'),'12345')===false,'R8 private bounded state, input hash, no raw URL or AF value');
+$h=r8site($d,$t+15,array());check(r8wait($h->GetDownloadInfo(),46)&&!$h->calls,'R8 early reentry remains native waiting, no network');
+$h=r8site($d,$t+61,array(pageResponse($r8direct)));$r=$h->GetDownloadInfo();
+check($r['downloadurl']===$link&&$r['filename']==='Synthetic & file.zip'&&$r['isparalleldownload']===0&&count($h->calls)===1&&$h->calls[0]['url']==='https://1fichier.com/?AbCd123456'&&$h->calls[0]['post']===array()&&$h->calls[0]['cookie']==='AF=12345'&&$h->calls[0]['ca']!==null&&!file_exists($h->calls[0]['ca'])&&!isset($r['cookiepath']),'R8 fresh-instance elapsed continuation, canonical empty POST, exact AF and R46, native handoff without CDN prefetch');
+check(json_decode(file_get_contents($d.'/pending.json'),true)['name']==='spent','R8 tombstone drops filename');
+$h=r8site($d,$t+62,array());check(diag($h->GetDownloadInfo(),'WAIT_ALREADY_CONSUMED')&&!$h->calls,'R8 duplicate cannot replay POST');
+$h=r8site($d,$t+962,array());check(diag($h->GetDownloadInfo(),'WAIT_STATE_EXPIRED')&&!$h->calls&&!file_exists($d.'/pending.json'),'R8 expiration clears without network restart');
+$d=r8dir();$plain='https://1fichier.com/?AbCd123456';$h=r8site($d,$t,array(pageResponse($r8page)),$plain);check(r8wait($h->GetDownloadInfo(),61)&&count($h->calls)===1&&$h->calls[0]['cookie']===null,'R8 non-affiliate initial wait');
+$h=r8site($d,$t+61,array(pageResponse($r8direct)),$plain);check($h->GetDownloadInfo()['downloadurl']===$link&&count($h->calls)===1&&$h->calls[0]['cookie']===null&&$h->calls[0]['ca']===null,'R8 non-affiliate empty POST and default trust');
+foreach(array(
+    array(str_replace('1 KB','4.55 GB',$r8page),'WAIT_SMALL_TEST_REQUIRED'),
+    array(str_replace('1 KB','unknown',$r8page),'WAIT_SMALL_TEST_REQUIRED'),
+    array(str_replace('Synthetic &amp; file.zip','../evil',$r8page),'WAIT_SMALL_TEST_REQUIRED'),
+    array(str_replace('name="dlinline"','name="dlinline" checked',$r8page),'WAIT_FORM_UNCONFIRMED'),
+    array(str_replace('name="dlinline"','name="unrecognized"',$r8page),'WAIT_FORM_UNCONFIRMED'),
+    array(str_replace('</form>','<input type="hidden" name="extra" value="x"></form>',$r8page),'WAIT_FORM_UNCONFIRMED'),
+    array(str_replace('id="f1"','id="f1" onsubmit="x()"',$r8page),'WAIT_FORM_UNCONFIRMED'),
+    array(str_replace('id="dlw"','id="dlw" name="submit"',$r8page),'WAIT_FORM_UNCONFIRMED'),
+    array(str_replace('method="post"','method="get"',$r8page),'WAIT_FORM_UNCONFIRMED'),
+    array(str_replace('https://1fichier.com/?AbCd123456','https://evil.test/?AbCd123456',$r8page),'WAIT_FORM_UNCONFIRMED'),
+    array(str_replace('ctt()', 'tick()', $r8page),'WAIT_FORM_UNCONFIRMED'),
+    array(str_replace('var ct = 60;','var ct = 1801;',$r8page),'WAIT_FORM_UNCONFIRMED'),
+    array($r8page.'<div class="g-recaptcha"></div>','CAPTCHA_REQUIRED'),
+    array($r8page.'<p>You must wait 30 minutes</p>','WAIT_REQUIRED_S1800')
+) as $c){$d=r8dir();$h=r8site($d,$t,array(pageResponse($c[0])),$plain);check(diag($h->GetDownloadInfo(),$c[1])&&count($h->calls)===1&&!file_exists($d.'/pending.json'),'R8 initial stop: '.$c[1]);}
+$d=r8dir();$h=r8site($d,$t,array(response($r8page,200,'','',true)),$plain);check(diag($h->GetDownloadInfo(),'WAIT_SESSION_UNCONFIRMED')&&!file_exists($d.'/pending.json'),'R8 unexpected server cookies stop before wait');
+$d=r8dir();$h=r8site($d,$t,array(pageResponse($r8page)));check(diag($h->GetDownloadInfo(),'WAIT_AF_UNCONFIRMED')&&!file_exists($d.'/pending.json'),'R8 does not invent affiliate state');
+$d=r8dir();$rr=pageResponse($r8page);$rr['request_evidence']='EX-QX-HX-UA_X-CKX';$h=r8site($d,$t,array($rr),$plain);check(diag($h->GetDownloadInfo(),'WAIT_WIRE_UNCONFIRMED'),'R8 unknown GET wire evidence stops');
+$d=r8dir();$h=r8site($d,$t,array(pageResponse($r8page)),$plain.'&lg=en');check(diag($h->GetDownloadInfo(),'COUNTDOWN_S60_P0')&&count($h->calls)===1&&!file_exists($d.'/pending.json'),'R8 language probe remains read-only');
+$d=r8dir();$h=r8site($d,$t,array(pageResponse($r8page)),$plain);$h->GetDownloadInfo();
+$h=r8site($d,$t+1,array(),'https://1fichier.com/?Other12345');check(diag($h->GetDownloadInfo(),'WAIT_OTHER_TASK')&&!$h->calls,'R8 other task cannot overwrite pending state');
+$h=r8site($d,$t-1,array(),$plain);check(diag($h->GetDownloadInfo(),'WAIT_CLOCK_CHANGED')&&!$h->calls,'R8 clock rollback stops');
+for($j=1;$j<=3;$j++){$h=r8site($d,$t+$j,array(),$plain);check(r8wait($h->GetDownloadInfo(),61-$j)&&!$h->calls,'R8 bounded early reentry '.$j);}
+$h=r8site($d,$t+4,array(),$plain);check(diag($h->GetDownloadInfo(),'WAIT_EARLY_LIMIT')&&!$h->calls,'R8 excessive early reentry consumes state');
+$h=r8site($d,$t+61,array(),$plain);check(diag($h->GetDownloadInfo(),'WAIT_ALREADY_CONSUMED')&&!$h->calls,'R8 exhausted state cannot later POST');
+$d=r8dir();file_put_contents($d.'/pending.json','bad');chmod($d.'/pending.json',0600);$h=r8site($d,$t,array(),$plain);check(diag($h->GetDownloadInfo(),'WAIT_STATE_INVALID')&&!$h->calls,'R8 corrupted state fails closed');
+$d=r8dir();$lock=fopen($d.'/.lock','c+');flock($lock,LOCK_EX);$h=r8site($d,$t,array(),$plain);check(diag($h->GetDownloadInfo(),'WAIT_STATE_BUSY')&&!$h->calls,'R8 concurrent invocation fails closed');flock($lock,LOCK_UN);fclose($lock);
+$d=r8dir();chmod($d,0755);$h=r8site($d,$t,array(),$plain);check(diag($h->GetDownloadInfo(),'WAIT_STATE_DIRECTORY')&&!$h->calls,'R8 private directory required');chmod($d,0700);
+foreach(array(
+    array(response('',403),'ACCESS_RESTRICTED'),
+    array(response('',429,'','90'),'WAIT_REQUIRED_S90'),
+    array(response('<p>You must wait 30 minutes</p>'),'WAIT_REQUIRED_S1800'),
+    array(array('error'=>'CURL_ERRNO_60','http'=>0),'CURL_ERRNO_60'),
+    array(response('',302,$link),'WAIT_POST_UNEXPECTED_STATUS'),
+    array(pageResponse($r8page),'WAIT_POST_COUNTDOWN_AGAIN'),
+    array(pageResponse('<html>No link</html>'),'WAIT_POST_LINK_UNCONFIRMED'),
+    array(pageResponse(str_replace($link,'https://evil.test/PRIVATESECRET',$r8direct)),'WAIT_POST_LINK_UNCONFIRMED'),
+    array(pageResponse($r8direct.$r8direct),'WAIT_POST_LINK_UNCONFIRMED'),
+    array(pageResponse(str_replace('href=','onclick="x()" href=',$r8direct)),'WAIT_POST_LINK_UNCONFIRMED'),
+    array(response($r8direct,200,'','',true),'WAIT_POST_SESSION_UNCONFIRMED')
+) as $c){$d=r8dir();$h=r8site($d,$t,array(pageResponse($r8page)),$plain);$h->GetDownloadInfo();$h=r8site($d,$t+61,array($c[0]),$plain);$r=$h->GetDownloadInfo();check(diag($r,$c[1])&&count($h->calls)===1&&strpos($r['filename'],'PRIVATESECRET')===false,'R8 post stop without replay: '.$c[1]);$h=r8site($d,$t+62,array(),$plain);check(diag($h->GetDownloadInfo(),'WAIT_ALREADY_CONSUMED')&&!$h->calls,'R8 failed POST cannot replay');}
+$d=r8dir();$h=r8site($d,$t,array(pageResponse($afHtml),pageResponse($r8page)));$h->GetDownloadInfo();$h=r8site($d,$t+61,array(pageResponse($r8direct)));$h->wireOverride='AF=999';check(diag($h->GetDownloadInfo(),'WAIT_POST_WIRE_UNCONFIRMED')&&count($h->calls)===1,'R8 wrong outgoing AF blocks handoff');
+$d=r8dir();$h=r8site($d,$t,array(pageResponse($r8page)),$plain);$h->GetDownloadInfo();$h=r8site($d,$t+61,array(pageResponse($r8direct)),$plain);$h->dns=false;check(diag($h->GetDownloadInfo(),'DIRECT_DNS_OR_ADDRESS_REJECTED')&&count($h->calls)===1,'R8 direct host must resolve to public IP before handoff');
+$d=r8dir();$h=r8site($d,$t,array($e60,pageResponse($r8page)),$plain);$h->GetDownloadInfo();$h=r8site($d,$t+61,array(),$plain);$h->failCa=true;check(diag($h->GetDownloadInfo(),'TLS_CA_FILE_FAILED')&&!$h->calls,'R8 CA reconstruction failure cannot POST');
+
 define('DOWNLOAD_STATION_USER_AGENT','Mozilla/4.0 (compatible; MSIE 6.1; Windows XP)');
 $rr=pageResponse('<html>PRIVATESECRET</html>');$rr['request_evidence']=$proof['code'];$h=r6site($rr,$u);$r=$h->GetDownloadInfo();check($h->ua()===Syno1FichierSiteDiag::DIAG_UA&&diag($r,'DUA_IE61')&&diag($r,'UA_PLUGIN')&&strpos($r['filename'],'Mozilla')===false,'legacy installed constant classified without transmitting or exposing it');
 // Confirm framework constants rather than hard-coded fallback keys.
