@@ -1,0 +1,10 @@
+{
+  "name": "1fichier-site-diag",
+  "hostprefix": "1fichier.com",
+  "displayname": "1fichier M0 A2 Site Diagnostic R8",
+  "version": "0.0.8",
+  "authentication": "no",
+  "module": "host.php",
+  "class": "Syno1FichierSiteDiag",
+  "description": "Temporary guest diagnostic: native wait, one confirmed POST and small-file native handoff trial."
+}
