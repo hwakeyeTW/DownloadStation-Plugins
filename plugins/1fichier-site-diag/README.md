@@ -1,4 +1,4 @@
-# 1fichier M0-A2 — anonymous website diagnostic (0.0.5 / R5)
+# 1fichier M0-A2 — anonymous website diagnostic (0.0.6 / R6)
 
 Temporary guest-only `.host`, not a product release. Accepted input: `https://1fichier.com/?<alphanumeric-id>` or the same with `&af=<digits>`. The original query is preserved. Historical 3.2.10 and JDownloader behavior are references, not proof of the current website or a supported API. See `docs/research/1fichier.md`.
 
@@ -41,3 +41,11 @@ R5 keeps the existing User-Agent selection and HTTPS behavior. It optionally cap
 The current browser language menu explicitly offers `&lg=en`; historical 3.2.10 also requests English. In R5 an Owner-selected URL with exactly one final `&lg=en` after the bare share ID (and optional `&af=<digits>`) is accepted only as a **read-only** localization probe. It retains the exact query, respects site waits and restrictions, stops at a diagnostic marker even if a normal form/link is returned, and never submits a form, fetches a direct URL, automatically retries or changes User-Agent. No unsupported parameters are admitted. Countdown detection may recognize the same-share form action without the language parameter for observation only. This is a controlled test, not a claim of a language-related fix.
 
 See [R5 GUI test and result interpretation](../../docs/research/1fichier-r5-request.md). No live cURL or DSM test was possible locally. A1 remains byte-identical.
+
+## R6 read-only client identity comparison
+
+R5 NAS results for the exact authorized share and the explicit English variant both report HTTP 200, B6330/V293/RX6330, RF0, M00, E1-Q1-H1, UA_DS, CK0, ID0-LG_N. Only SC differs (0 vs 1). These are structural counts, not an HTML digest. The 2011 Synology File Hosting Module Developer Guide p. 14 documents an old IE 6.1 / Windows XP value for the DSM user-agent constant; the actual NAS value is not established.
+
+R6 sends one initial GET with a truthful `DownloadStation-Plugins/0.0.6` product identity (the full value is in `host.php`), not an impersonated browser. The existing R46 alternate trust path is unchanged. No new requests after HTTP, POST, metadata lookup, direct-link handoff, session import or retry of a service restriction. The previous normal-flow code remains only for historical mock regression via test subclass; the installed class is read-only. Explicit `lg=en` remains read-only.
+
+Use one fresh task on the same legal small-file share if the service permits. Do not repeat the language probe. Return the marker. `UA_PLUGIN` confirms the transmitted identity; `DUA_IE61` matches the documented old constant; `DUA_LEGACY` means another legacy IE/XP value; `DUA_OTHER`, `DUA_NONE`, `DUA_UNKNOWN` are other, absent or invalid values. `COUNTDOWN_S...` confirms initial page recognition only; `UA_PROBE` is a read-only observation. A recognized restriction takes precedence. No raw UA, header or response text is exported. See [R6 report](../../docs/research/1fichier-r6-client-identity.md).

@@ -1,6 +1,7 @@
 <?php
 require __DIR__.'/host.php';
 class SiteTest extends Syno1FichierSiteDiag {
+    protected function readOnlyProbe(){return false;} // historical R1-R5 flow regression only
     public $responses=array(); public $calls=array(); public $events=array(); public $dns=true;
     protected function request($url,$post=null,$metadata=false){$this->calls[]=array($url,$post,$metadata);return array_shift($this->responses);}
     protected function resolve($host){return $this->dns?'8.8.8.8':false;}
@@ -40,6 +41,7 @@ $h=site(array(response($meta.str_replace('value="Download"','value="Download" on
 // R2: simulate transport outcomes while exercising the real fallback controller,
 // private CA file creation, fingerprint validation and cleanup. No live HTTP.
 class TlsTest extends Syno1FichierSiteDiag {
+    protected function readOnlyProbe(){return false;} // historical R1-R5 flow regression only
     public $responses=array(); public $calls=array(); public $events=array(); public $failCa=false; public $badPem=false;
     protected function rootPem(){return $this->badPem?'invalid certificate':parent::rootPem();}
     protected function prepareRootCa(){return $this->failCa?false:parent::prepareRootCa();}
@@ -98,14 +100,14 @@ foreach(array(
     array($form.$form,'V2-F1_OK_C2_AS-F2_OK_C2_AS')
 ) as $c){
     $h=site(array(response($meta.$c[0])));$r=$h->GetDownloadInfo();
-    check(diag($r,'A2-DIAG-R5-TLS_DEFAULT-UNKNOWN_FORM-')&&diag($r,$c[1])&&count($h->calls)===1&&strlen($r['filename'])<=240&&strpos($r['filename'],'SECRET')===false&&strpos($r['filename'],'AbCd123456')===false,'bounded private form evidence: '.$c[1]);
+    check(diag($r,'A2-DIAG-R6-TLS_DEFAULT-UNKNOWN_FORM-')&&diag($r,$c[1])&&count($h->calls)===1&&strlen($r['filename'])<=240&&strpos($r['filename'],'SECRET')===false&&strpos($r['filename'],'AbCd123456')===false,'bounded private form evidence: '.$c[1]);
 }
 $h=site(array(response($meta.$form),response('<form method="post"><button>Show the download link</button></form>')));$r=$h->GetDownloadInfo();
 check(diag($r,'UNKNOWN_FORM-P1-')&&diag($r,'NO_T_C1_SB')&&count($h->calls)===2,'phase-one rejection distinguished without extra POST');
 $h=site(array(response(str_repeat('<form method="get"><button>Search</button></form>',10).'<form method="post"><input type="hidden" name="privateSECRET" value="privateTOKEN"><button>Download</button></form>')));$r=$h->GetDownloadInfo();
 check(diag($r,'O11-F11-V0-F11_HIDDEN_OTHER_C2_SUB')&&count($h->calls)===1&&strlen($r['filename'])<=240&&strpos(json_encode(array($r,$h->events)),'private')===false,'POST candidates prioritized over unrelated GET forms; no secrets');
 $h=tlsSite(array($e60,response($meta.str_replace('name="adz"','name="secretFIELD"',$form))));$r=$h->GetDownloadInfo();
-check(diag($r,'A2-DIAG-R5-TLS_R46-UNKNOWN_FORM-P0-')&&diag($r,'HIDDEN_OTHER')&&count($h->calls)===2&&!file_exists($h->calls[1]['ca']),'R46 success retained with precise form rejection and no POST');
+check(diag($r,'A2-DIAG-R6-TLS_R46-UNKNOWN_FORM-P0-')&&diag($r,'HIDDEN_OTHER')&&count($h->calls)===2&&!file_exists($h->calls[1]['ca']),'R46 success retained with precise form rejection and no POST');
 // R4: classify the page, not its private contents; no extra HTTP requests.
 function pageResponse($body,$ct='text/html; charset=UTF-8',$ce='') {
     $r=response($body); $r['content_type']=$ct; $r['content_encoding']=$ce; return $r;
@@ -133,12 +135,12 @@ foreach(array(
     array('<form method="post">', 'text/html', '', 'O1-F0-UNCLOSED', 'RF1')
 ) as $c) {
     $h=site(array(pageResponse($c[0],$c[1],$c[2]))); $r=$h->GetDownloadInfo();
-    check(diag($r,'A2-DIAG-R5-TLS_DEFAULT-UNKNOWN_FORM-')&&diag($r,$c[3])&&diag($r,$c[4])&&diag($r,'HTTP_200-B')&&count($h->calls)===1&&strlen($r['filename'])<=240&&strpos(json_encode(array($r,$h->events)),'PRIVATESECRET')===false,'bounded page profile: '.$c[3].' / '.$c[4]);
+    check(diag($r,'A2-DIAG-R6-TLS_DEFAULT-UNKNOWN_FORM-')&&diag($r,$c[3])&&diag($r,$c[4])&&diag($r,'HTTP_200-B')&&count($h->calls)===1&&strlen($r['filename'])<=240&&strpos(json_encode(array($r,$h->events)),'PRIVATESECRET')===false,'bounded page profile: '.$c[3].' / '.$c[4]);
 }
 $h=site(array(pageResponse("\x1f\x8b\xff",'text/html','gzip')));$r=$h->GetDownloadInfo();
 check(diag($r,'INVALID_PAGE_ENCODING')&&diag($r,'B3-VX-RXX-CLX-CT_HTML-ENC_GZIP-K_NON_UTF8')&&count($h->calls)===1,'invalid encoded body reported without decoding or new request');
 $h=tlsSite(array($e60,pageResponse('<html><p>1fichier download options</p></html>')));$r=$h->GetDownloadInfo();
-check(diag($r,'A2-DIAG-R5-TLS_R46-UNKNOWN_FORM-P0-O0-F0-NO_FORM-HTTP_200')&&diag($r,'H_DS')&&count($h->calls)===2&&!file_exists($h->calls[1]['ca']),'R3 NAS-shaped case: R46 and P0 profile; no POST');
+check(diag($r,'A2-DIAG-R6-TLS_R46-UNKNOWN_FORM-P0-O0-F0-NO_FORM-HTTP_200')&&diag($r,'H_DS')&&count($h->calls)===2&&!file_exists($h->calls[1]['ca']),'R3 NAS-shaped case: R46 and P0 profile; no POST');
 $h=site(array(response($meta.$form),pageResponse('<p>Download options</p>')));$r=$h->GetDownloadInfo();
 check(diag($r,'UNKNOWN_FORM-P1-O0-F0-NO_FORM-HTTP_200')&&count($h->calls)===2,'second-stage missing form profile, no additional POST');
 $h=site(array(response($meta.$form),response($form2),pageResponse('<p>Download options</p>')));$r=$h->GetDownloadInfo();
@@ -182,7 +184,7 @@ check(diag($r,'CAPTCHA_REQUIRED')&&count($h->calls)===1,'captcha takes precedenc
 $h=site(array(response($meta.$form),pageResponse($timed)));$r=$h->GetDownloadInfo();
 check(diag($r,'COUNTDOWN_S60_P1')&&count($h->calls)===2,'post-response countdown also stops before another POST');
 $h=tlsSite(array($e60,pageResponse($timed)));$r=$h->GetDownloadInfo();
-check(diag($r,'A2-DIAG-R5-TLS_R46-COUNTDOWN_S60_P0')&&count($h->calls)===2&&$h->calls[1]['post']===null&&!file_exists($h->calls[1]['ca']),'verified TLS fallback and countdown stop preserved');
+check(diag($r,'A2-DIAG-R6-TLS_R46-COUNTDOWN_S60_P0')&&count($h->calls)===2&&$h->calls[1]['post']===null&&!file_exists($h->calls[1]['ca']),'verified TLS fallback and countdown stop preserved');
 $rr=pageResponse('');$rr['received_bytes']=13343.0;$rr['content_length']='13343';$h=site(array($rr));$r=$h->GetDownloadInfo();
 check(diag($r,'B0-V0-RX13343-CL13343')&&diag($r,'K_EMPTY')&&count($h->calls)===1,'received bytes and callback body mismatch observable');
 $rr=pageResponse('plain text','text/html','gzip');$rr['received_bytes']=30.0;$rr['content_length']='30';$h=site(array($rr));$r=$h->GetDownloadInfo();
@@ -247,6 +249,31 @@ foreach(array('https://1fichier.com/?AbCd123456&lg=en','https://1fichier.com/?Ab
 foreach(array('&lg=fr','&lg=EN','&lg=en&lg=en','&lg=en&af=123','&af=123&lg=en&other=1','&lg=en#x','&lg=en&auth=1') as $tail) {
     $h=site(array(),'https://1fichier.com/?AbCd123456'.$tail);$r=$h->GetDownloadInfo();check(isset($r['error'])&&count($h->calls)===0,'reject unsupported/repeated language or other query');
 }
+// R6: exercise the production read-only decision, not the legacy test override.
+class R6Probe extends Syno1FichierSiteDiag {
+    public $responses=array(); public $calls=array(); public $events=array();
+    protected function request($url,$post=null,$metadata=false){$this->calls[]=array($url,$post,$metadata);return array_shift($this->responses);}
+    protected function diagnostic($s){$this->events[]=$s;}
+    public function ua(){return $this->userAgent();}
+    public function kind($ua){return $this->configuredAgentKind($ua);}
+    public function proof($url,$header){return $this->inspectRequest($url,false,$url,$header,$this->userAgent(),'PLUGIN');}
+}
+function r6site($response,$u){$h=new R6Probe($u,'','',array());$h->responses=array($response);return $h;}
+$probe=r6site(response(''),$u);
+check($probe->ua()===Syno1FichierSiteDiag::DIAG_UA&&strpos($probe->ua(),'DownloadStation-Plugins/0.0.6')===0,'R6 uses honest product identity');
+foreach(array(array(null,'NONE'),array('','UNKNOWN'),array('Mozilla/4.0 (compatible; MSIE 6.1; Windows XP)','IE61'),array('MSIE 8.0; Windows NT 5.1','LEGACY'),array('Modern-PRIVATESECRET','OTHER')) as $c)check($probe->kind($c[0])===$c[1],'fixed installed UA classification '.$c[1]);
+$proof=$probe->proof($u,"GET $target HTTP/1.1\r\nHost: 1fichier.com\r\nUser-Agent: ".$probe->ua()."\r\n\r\n");
+check($proof['code']==='E1-Q1-H1-UA_PLUGIN-CK0'&&!$proof['mismatch'],'outgoing product UA proof');
+foreach(array(array($meta.$form,'UA_PROBE'),array($meta.$anchor,'UA_PROBE'),array($form,'UA_PROBE'),array('<html>PRIVATESECRET</html>','UA_PROBE'),array($timed,'COUNTDOWN_S60_P0'),array('<p>You must wait 60 seconds</p>','WAIT_REQUIRED_S60'),array('<div class="g-recaptcha"></div>'.$form,'CAPTCHA_REQUIRED'),array('<p>Only premium users</p>','ACCESS_RESTRICTED')) as $c){
+    $rr=pageResponse($c[0]);$rr['request_evidence']=$proof['code'];$h=r6site($rr,$u);$r=$h->GetDownloadInfo();
+    check(diag($r,$c[1])&&diag($r,'UA_PLUGIN')&&diag($r,'DUA_NONE')&&count($h->calls)===1&&$h->calls[0]===array($u,null,false)&&strlen($r['filename'])<=240&&strpos(json_encode(array($r,$h->events)),'PRIVATESECRET')===false,'production probe is GET-only: '.$c[1]);
+}
+$h=r6site(response('',302,$link),$u);check(diag($h->GetDownloadInfo(),'SHARE_REDIRECT_OR_UNEXPECTED_STATUS')&&count($h->calls)===1,'R6 does not follow or hand off initial redirects');
+$rr=response($meta.$form);$rr['request_evidence']='E1-Q0-H1-UA_PLUGIN-CK0';$rr['request_mismatch']=true;$h=r6site($rr,$u);check(diag($h->GetDownloadInfo(),'REQUEST_MISMATCH')&&count($h->calls)===1,'R6 request mismatch remains fail closed');
+class R6TlsProbe extends TlsTest {protected function readOnlyProbe(){return true;}}
+$h=new R6TlsProbe($u,'','',array());$h->responses=array($e60,pageResponse($meta.$form));$r=$h->GetDownloadInfo();check(diag($r,'A2-DIAG-R6-TLS_R46-UA_PROBE')&&count($h->calls)===2&&$h->calls[0]['post']===null&&$h->calls[1]['post']===null&&!file_exists($h->calls[1]['ca']),'R6 verified fallback without any POST or site handoff');
+define('DOWNLOAD_STATION_USER_AGENT','Mozilla/4.0 (compatible; MSIE 6.1; Windows XP)');
+$rr=pageResponse('<html>PRIVATESECRET</html>');$rr['request_evidence']=$proof['code'];$h=r6site($rr,$u);$r=$h->GetDownloadInfo();check($h->ua()===Syno1FichierSiteDiag::DIAG_UA&&diag($r,'DUA_IE61')&&diag($r,'UA_PLUGIN')&&strpos($r['filename'],'Mozilla')===false,'legacy installed constant classified without transmitting or exposing it');
 // Confirm framework constants rather than hard-coded fallback keys.
 define('DOWNLOAD_URL','DS_URL');define('DOWNLOAD_FILENAME','DS_FILENAME');define('DOWNLOAD_ISPARALLELDOWNLOAD','DS_PARALLEL');define('INFO_NAME','DS_NAME');
 $h=new SiteTest('https://1fichier.com/?AbCd123456','','',array('DS_NAME'=>'diag'));$h->responses=array(response($meta.$form),response($anchor));$r=$h->GetDownloadInfo();check($r['DS_URL']===$link&&$r['DS_PARALLEL']===0&&$r['DS_NAME']==='diag','uses injected DSM constant keys and host name');

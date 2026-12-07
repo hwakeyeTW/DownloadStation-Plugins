@@ -1,9 +1,10 @@
 <?php
-/** M0 A2 R5, diagnostic only; independent PHP 5.6 implementation. */
+/** M0 A2 R6, read-only client identity diagnostic; independent PHP 5.6 implementation. */
 class Syno1FichierSiteDiag
 {
     const MARKER = 'https://raw.githubusercontent.com/hwakeyeTW/DownloadStation-Plugins/f6beec39ac2f2ecf4ad8d821268a1d8f340e0006/LICENSE';
     const MAX_BODY = 524288;
+    const DIAG_UA = 'DownloadStation-Plugins/0.0.6 (Synology Download Station; 1fichier diagnostic)';
     private $url;
     private $hostInfo;
     private $trace = array('MODULE_LOADED');
@@ -36,14 +37,14 @@ class Syno1FichierSiteDiag
     }
     private function report($s) {
         $this->stage($s);
-        $prefix='A2-DIAG-R5-TLS_'.$this->tlsMode.'-';
-        if (in_array($s,array('UNKNOWN_FORM','NO_DIRECT_URL','LANGUAGE_PROBE'),true) && $this->formEvidence!=='') {
+        $prefix='A2-DIAG-R6-TLS_'.$this->tlsMode.'-';
+        if (in_array($s,array('UNKNOWN_FORM','NO_DIRECT_URL','LANGUAGE_PROBE','UA_PROBE'),true) && $this->formEvidence!=='') {
             // Bounded fixed vocabulary only. Never expose form values, field names,
             // labels, share IDs, URLs, or the page itself in the GUI marker.
             $detail=$s.'-'.$this->formEvidence;
         } else $detail=implode('-',array_slice($this->trace,-5));
         if (strpos($s,'COUNTDOWN_')===0) $detail=$s;
-        if ((in_array($s,array('UNKNOWN_FORM','NO_DIRECT_URL','INVALID_PAGE_ENCODING','LANGUAGE_PROBE'),true) || strpos($s,'COUNTDOWN_')===0) && $this->pageEvidence!=='') {
+        if ((in_array($s,array('UNKNOWN_FORM','NO_DIRECT_URL','INVALID_PAGE_ENCODING','LANGUAGE_PROBE','UA_PROBE'),true) || strpos($s,'COUNTDOWN_')===0) && $this->pageEvidence!=='') {
             $more='-'.$this->pageEvidence;
             if (strlen($prefix.$detail.$more.'.txt')<=240) $detail.=$more;
             else $detail.='-PROFILE_TOO_LONG';
@@ -334,8 +335,16 @@ class Syno1FichierSiteDiag
         }
         return count($links)===1&&!$unknown?key($links):($unknown||count($links)>1?null:false);
     }
-    private function userAgent() {
-        return defined('DOWNLOAD_STATION_USER_AGENT')?constant('DOWNLOAD_STATION_USER_AGENT'):'Mozilla/5.0 (compatible; SynologyDownloadStation-M0)';
+    // A truthful product identity for this one read-only compatibility probe.
+    // Never present it as a modern browser or replay a restriction response.
+    protected function userAgent() { return self::DIAG_UA; }
+    protected function readOnlyProbe() { return true; }
+    protected function configuredAgentKind($value) {
+        if ($value===null) return 'NONE';
+        if (!is_string($value) || $value==='') return 'UNKNOWN';
+        if ($value==='Mozilla/4.0 (compatible; MSIE 6.1; Windows XP)') return 'IE61';
+        if (preg_match('~(?:\bMSIE\s+[0-9.]+|\bWindows XP\b|\bWindows NT 5\.1\b)~i',$value)) return 'LEGACY';
+        return 'OTHER';
     }
     // Header-out is optional on old PHP/cURL. Inspect the outgoing request in
     // memory; never print, log, persist or include the raw headers in a result.
@@ -355,7 +364,7 @@ class Syno1FichierSiteDiag
                     elseif (preg_match('/\ACookie:/i',$line)) $cookie='1';
                 }
                 if (count($hosts)) $h=count($hosts)===1&&in_array(strtolower($hosts[0]),array('1fichier.com','1fichier.com:443'),true)?'1':'0';
-                if (count($agents)) $u=count($agents)===1&&$agents[0]===$ua?($uaSource==='DS'?'DS':'FB'):'OTHER';
+                if (count($agents)) $u=count($agents)===1&&$agents[0]===$ua?($uaSource==='PLUGIN'?'PLUGIN':($uaSource==='DS'?'DS':'FB')):'OTHER';
             }
         }
         return array('code'=>'E'.$e.'-Q'.$q.'-H'.$h.'-UA_'.$u.'-CK'.$cookie,
@@ -379,8 +388,8 @@ class Syno1FichierSiteDiag
     }
     private function recordRequest($r,$share) {
         // Only accept this fixed vocabulary, including from test transports.
-        $wire=isset($r['request_evidence'])&&is_string($r['request_evidence'])&&preg_match('/\AE[10X]-Q[10X]-H[10X]-UA_(?:DS|FB|OTHER|X)-CK[10X]\z/D',$r['request_evidence'])?$r['request_evidence']:'EX-QX-HX-UA_X-CKX';
-        $this->requestEvidence=$wire.'-SC'.(!empty($r['cookie'])?'1':'0').'-'.$this->responseIdentity($r['body'],$share).'-LP'.($share['languageProbe']?'1':'0');
+        $wire=isset($r['request_evidence'])&&is_string($r['request_evidence'])&&preg_match('/\AE[10X]-Q[10X]-H[10X]-UA_(?:DS|FB|PLUGIN|OTHER|X)-CK[10X]\z/D',$r['request_evidence'])?$r['request_evidence']:'EX-QX-HX-UA_X-CKX';
+        $this->requestEvidence=$wire.'-SC'.(!empty($r['cookie'])?'1':'0').'-'.$this->responseIdentity($r['body'],$share).'-LP'.($share['languageProbe']?'1':'0').'-DUA_'.$this->configuredAgentKind(defined('DOWNLOAD_STATION_USER_AGENT')?constant('DOWNLOAD_STATION_USER_AGENT'):null);
         return !empty($r['request_mismatch']);
     }
     private function publicIp($ip) {
@@ -530,7 +539,7 @@ PEM;
         if ($post===null && !$metadata) {
             $e=defined('CURLINFO_EFFECTIVE_URL')?curl_getinfo($this->curl,CURLINFO_EFFECTIVE_URL):null;
             $header=$capture?curl_getinfo($this->curl,CURLINFO_HEADER_OUT):null;
-            $proof=$this->inspectRequest($url,false,$e,$header,$this->userAgent(),defined('DOWNLOAD_STATION_USER_AGENT')?'DS':'FB');
+            $proof=$this->inspectRequest($url,false,$e,$header,$this->userAgent(),'PLUGIN');
             $r['request_evidence']=$proof['code']; $r['request_mismatch']=$proof['mismatch'];
         }
         // Do not retain header capture for subsequent POST requests.
@@ -574,12 +583,13 @@ PEM;
         $this->stage('PAGE_RECEIVED');
         $countdown=$this->stopCountdown($r,$share['url'],0); if ($countdown!==false) return $countdown;
         $meta=$this->metadata($r['body']);
-        if ($share['languageProbe']) {
-            // Explicit language test is strictly GET-only, even for a known
-            // legacy form or link. It cannot create a download ticket.
+        if ($share['languageProbe'] || $this->readOnlyProbe()) {
+            // R6 is GET-only even for a recognized legacy form or direct link.
+            // Retain prior normal-flow code below only for offline regression.
+            // No form submission, metadata fallback, or native site handoff.
             $this->form($r['body'],$share['url'],0);
             $this->pageEvidence=$this->pageProfile($r,$meta);
-            return $this->report('LANGUAGE_PROBE');
+            return $this->report($share['languageProbe']?'LANGUAGE_PROBE':'UA_PROBE');
         }
         $d=$this->link($r['body']);
         if ($d===null) return $this->report('UNKNOWN_DOWNLOAD_HOST_OR_LINK');
