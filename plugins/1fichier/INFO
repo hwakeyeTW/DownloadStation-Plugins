@@ -1,0 +1,10 @@
+{
+  "name": "1fichier",
+  "hostprefix": "1fichier.com",
+  "displayname": "1fichier Guest",
+  "version": "0.1.0",
+  "authentication": "no",
+  "module": "host.php",
+  "class": "SynoFileHosting1Fichier",
+  "description": "Anonymous public single-file download with native wait and bounded restriction retry."
+}
