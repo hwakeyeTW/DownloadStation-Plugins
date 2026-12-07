@@ -1,5 +1,5 @@
 <?php
-/** M0 A2 R3, diagnostic only; independent PHP 5.6 implementation. */
+/** M0 A2 R5, diagnostic only; independent PHP 5.6 implementation. */
 class Syno1FichierSiteDiag
 {
     const MARKER = 'https://raw.githubusercontent.com/hwakeyeTW/DownloadStation-Plugins/f6beec39ac2f2ecf4ad8d821268a1d8f340e0006/LICENSE';
@@ -13,6 +13,8 @@ class Syno1FichierSiteDiag
     private $tlsMode = 'DEFAULT';
     private $fallbackAttempted = false;
     private $formEvidence = '';
+    private $pageEvidence = '';
+    private $requestEvidence = '';
     public function __construct($Url, $Username, $Password, $HostInfo) {
         $this->url=$Url; $this->hostInfo=$HostInfo;
     }
@@ -34,17 +36,32 @@ class Syno1FichierSiteDiag
     }
     private function report($s) {
         $this->stage($s);
-        $prefix='A2-DIAG-R3-TLS_'.$this->tlsMode.'-';
-        if (($s==='UNKNOWN_FORM' || $s==='NO_DIRECT_URL') && $this->formEvidence!=='') {
+        $prefix='A2-DIAG-R5-TLS_'.$this->tlsMode.'-';
+        if (in_array($s,array('UNKNOWN_FORM','NO_DIRECT_URL','LANGUAGE_PROBE'),true) && $this->formEvidence!=='') {
             // Bounded fixed vocabulary only. Never expose form values, field names,
             // labels, share IDs, URLs, or the page itself in the GUI marker.
             $detail=$s.'-'.$this->formEvidence;
         } else $detail=implode('-',array_slice($this->trace,-5));
+        if (strpos($s,'COUNTDOWN_')===0) $detail=$s;
+        if ((in_array($s,array('UNKNOWN_FORM','NO_DIRECT_URL','INVALID_PAGE_ENCODING','LANGUAGE_PROBE'),true) || strpos($s,'COUNTDOWN_')===0) && $this->pageEvidence!=='') {
+            $more='-'.$this->pageEvidence;
+            if (strlen($prefix.$detail.$more.'.txt')<=240) $detail.=$more;
+            else $detail.='-PROFILE_TOO_LONG';
+        }
+        // The short request profile takes precedence over the longer page
+        // profile if both cannot fit in a portable filename.
+        if ($this->requestEvidence!=='') {
+            $extra='-'.$this->requestEvidence;
+            if (strlen($prefix.$detail.$extra.'.txt')<=240) $detail.=$extra;
+            else $detail=$s.'-'.$this->requestEvidence.'-PROFILE_TOO_LONG';
+        }
         return $this->handoff(self::MARKER,$prefix.$detail.'.txt');
     }
     private function share($url) {
-        if (!is_string($url) || !preg_match('~\Ahttps://1fichier\.com/\?([a-zA-Z0-9]{6,64})(?:&af=([0-9]{1,20}))?\z~D',$url,$m)) return false;
-        return array('id'=>$m[1],'url'=>$url);
+        if (!is_string($url) || !preg_match('~\Ahttps://1fichier\.com/\?([a-zA-Z0-9]{6,64})(?:&af=([0-9]{1,20}))?(&lg=en)?\z~D',$url,$m)) return false;
+        // Explicit English localization is a read-only diagnostic mode. No
+        // automatic alternative request, new fields, or access-policy change.
+        return array('id'=>$m[1],'url'=>$url,'languageProbe'=>isset($m[3]) && $m[3]==='&lg=en');
     }
     private function direct($url) {
         // Historical service host pattern, deliberately narrow. Unknown layouts stop.
@@ -91,6 +108,16 @@ class Syno1FichierSiteDiag
         // original validated input URL, retaining the supplied af parameter.
         $canonical=preg_replace('/&af=[0-9]{1,20}\z/D','',$url);
         if ($canonical!==$url && in_array($action,array($canonical,substr($canonical,strlen($prefix)),substr($canonical,strlen($prefix.'/'))),true)) return 'NO_AF';
+        // For countdown observation ONLY, allow the canonical action of the
+        // explicit language probe to omit lg and/or the original af.
+        $share=$this->share($url);
+        if ($share && $share['languageProbe']) {
+            $withoutLanguage=substr($url,0,-6);
+            $withoutBoth=$prefix.'/?'.$share['id'];
+            foreach (array($withoutLanguage,$withoutBoth) as $candidate) {
+                if (in_array($action,array($candidate,substr($candidate,strlen($prefix)),substr($candidate,strlen($prefix.'/'))),true)) return 'NO_LG';
+            }
+        }
         // Further categories are observations only; none is accepted.
         if ($action==='/' || $action===$prefix.'/') return 'ROOT';
         $query=preg_replace('~\A(?:https://1fichier\.com/|/)?\?~','',$action,1,$matched);
@@ -160,8 +187,10 @@ class Syno1FichierSiteDiag
     }
     private function form($html,$url,$phase) {
         $html=$this->markup($html);
+        if (!is_string($html)) { $this->formEvidence='P'.$phase.'-SCAN_ERROR'; return false; }
         $open=preg_match_all('~<form\b~i',$html,$unused);
         $n=preg_match_all('~<form\b([^>]*)>(.*?)</form\s*>~is',$html,$forms,PREG_SET_ORDER);
+        if ($open===false || $n===false) { $this->formEvidence='P'.$phase.'-SCAN_ERROR'; return false; }
         $this->formEvidence='P'.$phase.'-O'.min(99,(int)$open).'-F'.min(99,(int)$n);
         if (!$n) { $this->formEvidence.=$open?'-UNCLOSED':'-NO_FORM'; return false; }
         $found=array(); $notes=array(0=>array(),1=>array(),2=>array());
@@ -175,6 +204,106 @@ class Syno1FichierSiteDiag
         if (count($found)!==1) return false;
         if ($found[0]['action']==='NO_AF') $this->stage('FORM_ACTION_NO_AF');
         return $found[0]['fields'];
+    }
+    // Browser evidence shows a disabled dlw button, a same-share f1 form,
+    // and a JavaScript ct countdown. Recognize the layout only for diagnosis.
+    // Never run its scripts, remove disabled, or submit this waiting form.
+    private function countdown($html,$url) {
+        $n=preg_match_all('~<script\b[^>]*>(.*?)</script\s*>~is',$html,$scripts,PREG_SET_ORDER);
+        if (!$n) return false;
+        $seen=false; $timer=false;
+        foreach ($scripts as $script) {
+            $js=$script[1];
+            if (!preg_match('~\bvar\s+ct\s*=~',$js) || strpos($js,'#dlw')===false) continue;
+            if ($seen) return array('code'=>'COUNTDOWN_LAYOUT_OTHER','meta'=>false);
+            $seen=true;
+            if (preg_match('~\bvar\s+ct\s*=\s*([0-9]{1,6})\s*;~',$js,$m) && (int)$m[1]>0 && (int)$m[1]<=86400 &&
+                strpos($js,'#f1')!==false && strpos($js,'setTimeout')!==false && strpos($js,'removeAttr')!==false &&
+                strpos($js,'disabled')!==false && strpos($js,'.submit(')!==false) $timer=(int)$m[1];
+        }
+        if (!$seen) return false;
+        $other=array('code'=>'COUNTDOWN_LAYOUT_OTHER','meta'=>false);
+        if ($timer===false) return $other;
+        $clean=$this->markup($html);
+        if (!is_string($clean) || preg_match_all('~<form\b([^>]*)>(.*?)</form\s*>~is',$clean,$forms,PREG_SET_ORDER)!==1) return $other;
+        $a=$this->attrs($forms[0][1]); $inner=$forms[0][2];
+        if ($a===false || !isset($a['id'],$a['method'],$a['action']) || $a['id']!=='f1' || strtolower($a['method'])!=='post' ||
+            !in_array($this->actionKind($a['action'],$url),array('SAME','NO_AF','NO_LG'),true)) return $other;
+        if (preg_match_all('~<button\b([^>]*)>(.*?)</button\s*>~is',$inner,$buttons,PREG_SET_ORDER)!==1) return $other;
+        $button=$this->attrs($buttons[0][1]);
+        if ($button===false || !isset($button['id'],$button['disabled']) || $button['id']!=='dlw' || strtolower($this->visible($buttons[0][2]))!=='free download') return $other;
+        // Scope these new metadata hints to this recognized form only. They
+        // are not used to authorize a POST or a native handoff in R4.
+        $meta=array('name'=>false,'size'=>false); $counts=array('tier-name'=>0,'tier-feat'=>0);
+        if (preg_match_all('~<span\b([^>]*)>(.*?)</span\s*>~is',$inner,$spans,PREG_SET_ORDER)) foreach ($spans as $span) {
+            $x=$this->attrs($span[1]);
+            if ($x===false || !isset($x['class']) || !isset($counts[$x['class']])) continue;
+            ++$counts[$x['class']];
+            if ($x['class']==='tier-name') $meta['name']=$this->filename(trim($this->decode(strip_tags($span[2]))));
+            elseif (preg_match('/\A[0-9][0-9., ]*\s*(?:bytes?|[kmgti]b|[kmgti]ib)\z/iD',$this->visible($span[2]))) $meta['size']=$this->visible($span[2]);
+        }
+        if ($counts['tier-name']!==1) $meta['name']=false;
+        if ($counts['tier-feat']!==1) $meta['size']=false;
+        return array('code'=>'COUNTDOWN_S'.$timer,'meta'=>$meta);
+    }
+    private function stopCountdown($r,$url,$phase) {
+        $countdown=$this->countdown($r['body'],$url);
+        if ($countdown===false) return false;
+        $this->pageEvidence=$this->pageProfile($r,$countdown['meta']);
+        return $this->report($countdown['code'].'_P'.$phase);
+    }
+    // Read-only page profile for a missing/unscannable form. Only fixed codes
+    // and bounded counts leave this method; no literal page text, title, URL,
+    // header value, credential, or file metadata is included.
+    private function pageCount($body,$tag) {
+        $n=preg_match_all('~<'.$tag.'\b~i',$body,$unused);
+        return $n===false?'X':(string)min(99,$n);
+    }
+    private function pageProfile($r,$meta=false) {
+        $body=isset($r['body'])&&is_string($r['body'])?$r['body']:'';
+        $ct=isset($r['content_type'])&&is_string($r['content_type'])?strtolower(trim(strtok($r['content_type'],';'))):'';
+        $ce=isset($r['content_encoding'])&&is_string($r['content_encoding'])?strtolower(trim($r['content_encoding'])):'';
+        $cts=array(''=>'NONE','text/html'=>'HTML','application/xhtml+xml'=>'XHTML','text/plain'=>'TEXT','application/json'=>'JSON');
+        $ces=array(''=>'NONE','identity'=>'IDENTITY','gzip'=>'GZIP','deflate'=>'DEFLATE','br'=>'BR','zstd'=>'ZSTD');
+        $utf8=preg_match('//u',$body)===1;
+        $clean=$utf8?$this->markup($body):null;
+        $vis=is_string($clean)?$this->visible($clean):null;
+        $v=is_string($vis)?(string)strlen($vis):'X';
+        if (!$utf8) $kind='NON_UTF8';
+        elseif ($body==='') $kind='EMPTY';
+        elseif (trim($body)==='') $kind='SPACE';
+        elseif (preg_match('~<(?:!doctype|html|head|body|div|p|script|title|a|form|meta|input|button|iframe|table|span)\b~i',$body)) $kind='HTML';
+        elseif (preg_match('~\A\s*[\[{]~',$body)) $kind='JSONLIKE';
+        else $kind='TEXTLIKE';
+        $text=is_string($vis)?$vis:'';
+        // Fixed hints, not determinations of a service restriction. Do not
+        // submit unknown requests or execute any script based on these cues.
+        $hints=array(
+            'C'=>preg_match('~(?:cf-chl-|challenge-platform|cf-turnstile|g-recaptcha|h-captcha|captcha|verify (?:that )?you are human|checking your browser|just a moment)~i',$body),
+            'R'=>preg_match('~(?:unusual usage detected|vpn/proxy/datacenter|vpn detected|cdn credits needed|must have cdn|professional equipment|access (?:denied|restricted)|not allowed|only (?:registered|premium) users|forbidden)~i',$text),
+            'W'=>preg_match('~(?:\bwait(?:ing)?\b|\battendre\b|\bpatiente[rz]\b|\bquota\b|too many|rate.limit)~i',$text),
+            'J'=>preg_match('~(?:enable javascript|javascript (?:is )?required|javascript disabled|activer javascript)~i',$text),
+            'L'=>preg_match('~(?:\b(?:login|log in|sign in|connexion|register|registration|inscription)\b)~i',$text),
+            'E'=>preg_match('~(?:not found|bad link|introuvable|maintenance|unavailable|\berror\b|\berreur\b|file (?:has been )?removed|no longer available)~i',$text),
+            'D'=>preg_match('~(?:\bdownload\b|télécharger|telecharger|téléchargement)~i',$text),
+            'S'=>preg_match('~(?:1fichier|desfichiers)~i',$text),
+            'M'=>preg_match('~<meta\b[^>]*http-equiv\s*=\s*["\']?refresh\b~i',$body),
+            'N'=>preg_match('~(?:window\s*\.\s*location|location\s*\.\s*(?:href|replace|assign)|document\s*\.\s*(?:write|createElement)\s*\(|&lt;form\b|\\\\u003cform\b)~i',$body)
+        );
+        $flags=''; foreach ($hints as $k=>$hit) if ($hit===1) $flags.=$k;
+        $m='M'.(is_array($meta)&&isset($meta['name'])&&$meta['name']!==false?'1':'0').(is_array($meta)&&isset($meta['size'])&&$meta['size']!==false?'1':'0');
+        // libcurl's transfer byte count can differ from the decoded body.
+        // Export only bounded integer counts; never emit raw headers.
+        $rx='X'; $cl='X';
+        if (isset($r['received_bytes']) && (is_int($r['received_bytes'])||is_float($r['received_bytes'])) && $r['received_bytes']>=0 && $r['received_bytes']<=9999999) $rx=(string)(int)$r['received_bytes'];
+        if (isset($r['content_length']) && is_string($r['content_length']) && preg_match('/\A[0-9]{1,7}\z/D',$r['content_length'])) $cl=(string)(int)$r['content_length'];
+        return 'HTTP_'.(isset($r['code'])?(int)$r['code']:0).'-B'.strlen($body).'-V'.$v.'-RX'.$rx.'-CL'.$cl.'-CT_'.(isset($cts[$ct])?$cts[$ct]:'OTHER').'-ENC_'.(isset($ces[$ce])?$ces[$ce]:'OTHER').
+            '-K_'.$kind.'-RF'.$this->pageCount($body,'form').'-A'.$this->pageCount($body,'a').'-S'.$this->pageCount($body,'script').
+            '-I'.$this->pageCount($body,'input').'-BT'.$this->pageCount($body,'button').'-IF'.$this->pageCount($body,'iframe').
+            '-'.$m.'-H_'.($flags===''?'NONE':$flags);
+    }
+    private function captureFormPage($r,$meta=false) {
+        $this->pageEvidence=preg_match('/-(?:NO_FORM|UNCLOSED|SCAN_ERROR)\z/D',$this->formEvidence)?$this->pageProfile($r,$meta):'';
     }
     private function metadata($html) {
         $name=false; $size=false;
@@ -204,6 +333,55 @@ class Syno1FichierSiteDiag
             elseif (strtolower($this->visible($v[2]))!=='download' || preg_match('~^https?://~i',$x['href'])) $unknown=true;
         }
         return count($links)===1&&!$unknown?key($links):($unknown||count($links)>1?null:false);
+    }
+    private function userAgent() {
+        return defined('DOWNLOAD_STATION_USER_AGENT')?constant('DOWNLOAD_STATION_USER_AGENT'):'Mozilla/5.0 (compatible; SynologyDownloadStation-M0)';
+    }
+    // Header-out is optional on old PHP/cURL. Inspect the outgoing request in
+    // memory; never print, log, persist or include the raw headers in a result.
+    protected function inspectRequest($url,$post,$effective,$header,$ua,$uaSource) {
+        $e=is_string($effective)&&$effective!==''?($effective===$url?'1':'0'):'X';
+        $q='X'; $h='X'; $u='X'; $cookie='X';
+        if (is_string($header) && $header!=='' && strlen($header)<=32768) {
+            $lines=preg_split('/\r?\n/',$header);
+            if (preg_match('~\A([A-Z]+) ([^\s]+) HTTP/[0-9.]+\z~D',$lines[0],$m)) {
+                $target=substr($url,strlen('https://1fichier.com'));
+                $q=$m[1]===($post?'POST':'GET')&&$m[2]===$target?'1':'0';
+                $hosts=array(); $agents=array(); $cookie='0';
+                foreach (array_slice($lines,1) as $line) {
+                    if ($line==='') break;
+                    if (preg_match('/\AHost:[ \t]*(.*)\z/iD',$line,$v)) $hosts[]=trim($v[1]);
+                    elseif (preg_match('/\AUser-Agent:[ \t]*(.*)\z/iD',$line,$v)) $agents[]=trim($v[1]);
+                    elseif (preg_match('/\ACookie:/i',$line)) $cookie='1';
+                }
+                if (count($hosts)) $h=count($hosts)===1&&in_array(strtolower($hosts[0]),array('1fichier.com','1fichier.com:443'),true)?'1':'0';
+                if (count($agents)) $u=count($agents)===1&&$agents[0]===$ua?($uaSource==='DS'?'DS':'FB'):'OTHER';
+            }
+        }
+        return array('code'=>'E'.$e.'-Q'.$q.'-H'.$h.'-UA_'.$u.'-CK'.$cookie,
+            'mismatch'=>$e==='0'||$q==='0'||$h==='0');
+    }
+    // A share identifier or the language-menu link may establish a response
+    // association. These are hints, not authentication or access decisions.
+    private function responseIdentity($html,$share) {
+        $id=$share['id'];
+        $present=preg_match('~(?<![A-Za-z0-9])'.preg_quote($id,'~').'(?![A-Za-z0-9])~',$html)===1?'1':'0';
+        $same=false; $other=false;
+        $clean=$this->markup($html);
+        if (is_string($clean) && preg_match_all('~<option\b([^>]*)>~i',$clean,$opts,PREG_SET_ORDER)) foreach ($opts as $opt) {
+            $a=$this->attrs($opt[1]);
+            if ($a===false || !isset($a['value'])) continue;
+            if (preg_match('~\A(?:https://1fichier\.com/|/)?\?([A-Za-z0-9]{6,64})&lg=(?:en|fr)\z~D',$a['value'],$m)) {
+                if ($m[1]===$id) $same=true; else $other=true;
+            }
+        }
+        return 'ID'.$present.'-LG_'.($same?($other?'M':'S'):($other?'O':'N'));
+    }
+    private function recordRequest($r,$share) {
+        // Only accept this fixed vocabulary, including from test transports.
+        $wire=isset($r['request_evidence'])&&is_string($r['request_evidence'])&&preg_match('/\AE[10X]-Q[10X]-H[10X]-UA_(?:DS|FB|OTHER|X)-CK[10X]\z/D',$r['request_evidence'])?$r['request_evidence']:'EX-QX-HX-UA_X-CKX';
+        $this->requestEvidence=$wire.'-SC'.(!empty($r['cookie'])?'1':'0').'-'.$this->responseIdentity($r['body'],$share).'-LP'.($share['languageProbe']?'1':'0');
+        return !empty($r['request_mismatch']);
     }
     private function publicIp($ip) {
         if (!filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4|FILTER_FLAG_NO_PRIV_RANGE|FILTER_FLAG_NO_RES_RANGE)) return false;
@@ -304,7 +482,7 @@ PEM;
         $body=''; $headers=array(); $tooLarge=false; $notPage=false; $cookie=false;
         $opts=array(CURLOPT_URL=>$url,CURLOPT_RESOLVE=>array('1fichier.com:443:'.$ip),CURLOPT_PROXY=>'',
             CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_FOLLOWLOCATION=>false,
-            CURLOPT_CONNECTTIMEOUT=>8,CURLOPT_TIMEOUT=>15,CURLOPT_USERAGENT=>defined('DOWNLOAD_STATION_USER_AGENT')?constant('DOWNLOAD_STATION_USER_AGENT'):'Mozilla/5.0 (compatible; SynologyDownloadStation-M0)',
+            CURLOPT_CONNECTTIMEOUT=>8,CURLOPT_TIMEOUT=>15,CURLOPT_USERAGENT=>$this->userAgent(),
             CURLOPT_HTTPHEADER=>array('Accept: text/html,application/xhtml+xml,text/plain','Accept-Language: en'),CURLOPT_COOKIEFILE=>'',CURLOPT_POST=>$post!==null,
             CURLOPT_HEADERFUNCTION=>function($ch,$line) use (&$headers,&$cookie) {
                 if (preg_match('~^HTTP/\S+\s+\d+~i',$line)) $headers=array();
@@ -317,6 +495,10 @@ PEM;
                 if (strlen($body)+strlen($chunk)>self::MAX_BODY) { $tooLarge=true; return 0; }
                 $body.=$chunk; return strlen($chunk);
             });
+        // Ask for uncompressed HTML; enable libcurl's own decoding if the
+        // server nevertheless uses a supported content encoding. No manual
+        // decompression, no additional HTTP request, no TLS change.
+        if (defined('CURLOPT_ENCODING')) $opts[CURLOPT_ENCODING]='identity';
         if ($caFile!==null) {
             if (!defined('CURLOPT_CAINFO') || !is_readable($caFile)) return array('error'=>'TLS_CA_FILE_FAILED');
             $opts[CURLOPT_CAINFO]=$caFile;
@@ -325,6 +507,9 @@ PEM;
         if ($post!==null) { $opts[CURLOPT_POSTFIELDS]=http_build_query($post,'','&'); $opts[CURLOPT_REFERER]=$this->url; }
         else { $opts[CURLOPT_HTTPGET]=true; }
         if (!curl_setopt_array($this->curl,$opts)) return array('error'=>'CURL_SETUP_ERROR');
+        // No verbose output or raw header logging. Capture the initial GET
+        // only, not POSTs with session state; an unavailable option is benign.
+        $capture=$post===null && !$metadata && defined('CURLINFO_HEADER_OUT') && @curl_setopt($this->curl,CURLINFO_HEADER_OUT,true);
         $ok=curl_exec($this->curl); $code=(int)curl_getinfo($this->curl,CURLINFO_HTTP_CODE); $errno=(int)curl_errno($this->curl);
         // Known error/redirect status remains meaningful if the body was deliberately stopped.
         $knownStatus=($code>=300&&$code<400)||in_array($code,array(401,403,404,410,429,503),true);
@@ -338,7 +523,19 @@ PEM;
             }
             return $r;
         }
-        return array('code'=>$code,'body'=>$body,'location'=>isset($headers['location'])?$headers['location']:'','retry'=>isset($headers['retry-after'])?$headers['retry-after']:'','cookie'=>$cookie);
+        $r=array('code'=>$code,'body'=>$body,'location'=>isset($headers['location'])?$headers['location']:'','retry'=>isset($headers['retry-after'])?$headers['retry-after']:'','cookie'=>$cookie,
+            'content_type'=>isset($headers['content-type'])?$headers['content-type']:'','content_encoding'=>isset($headers['content-encoding'])?$headers['content-encoding']:'',
+            'received_bytes'=>defined('CURLINFO_SIZE_DOWNLOAD')?curl_getinfo($this->curl,CURLINFO_SIZE_DOWNLOAD):null,
+            'content_length'=>isset($headers['content-length'])?$headers['content-length']:'');
+        if ($post===null && !$metadata) {
+            $e=defined('CURLINFO_EFFECTIVE_URL')?curl_getinfo($this->curl,CURLINFO_EFFECTIVE_URL):null;
+            $header=$capture?curl_getinfo($this->curl,CURLINFO_HEADER_OUT):null;
+            $proof=$this->inspectRequest($url,false,$e,$header,$this->userAgent(),defined('DOWNLOAD_STATION_USER_AGENT')?'DS':'FB');
+            $r['request_evidence']=$proof['code']; $r['request_mismatch']=$proof['mismatch'];
+        }
+        // Do not retain header capture for subsequent POST requests.
+        if ($capture) @curl_setopt($this->curl,CURLINFO_HEADER_OUT,false);
+        return $r;
     }
     private function status($r) {
         if (isset($r['error'])) return $r['error'];
@@ -352,7 +549,7 @@ PEM;
         if ($r['code']===401 || $r['code']===403) return 'ACCESS_RESTRICTED';
         if ($r['code']<200 || $r['code']>=400) return 'HTTP_FAILURE';
         if ($r['code']<300) {
-            if (!preg_match('//u',$r['body'])) return 'INVALID_PAGE_ENCODING';
+            if (!preg_match('//u',$r['body'])) { $this->pageEvidence=$this->pageProfile($r); return 'INVALID_PAGE_ENCODING'; }
             return $this->blocked($r['body']);
         }
         return false;
@@ -369,14 +566,25 @@ PEM;
         $share=$this->share($this->url);
         if (!$share) return array($this->key('DOWNLOAD_ERROR','error')=>$this->key('ERR_NOT_SUPPORT_TYPE',116));
         $this->stage('URL_PARSED');
-        $r=$this->request($share['url']); $err=$this->status($r); if ($err) return $this->report($err);
+        $r=$this->request($share['url']);
+        $mismatch=isset($r['body'])&&is_string($r['body'])?$this->recordRequest($r,$share):false;
+        $err=$this->status($r); if ($err) return $this->report($err);
+        if ($mismatch) return $this->report('REQUEST_MISMATCH');
         if ($r['code']!==200) return $this->report('SHARE_REDIRECT_OR_UNEXPECTED_STATUS');
         $this->stage('PAGE_RECEIVED');
+        $countdown=$this->stopCountdown($r,$share['url'],0); if ($countdown!==false) return $countdown;
         $meta=$this->metadata($r['body']);
+        if ($share['languageProbe']) {
+            // Explicit language test is strictly GET-only, even for a known
+            // legacy form or link. It cannot create a download ticket.
+            $this->form($r['body'],$share['url'],0);
+            $this->pageEvidence=$this->pageProfile($r,$meta);
+            return $this->report('LANGUAGE_PROBE');
+        }
         $d=$this->link($r['body']);
         if ($d===null) return $this->report('UNKNOWN_DOWNLOAD_HOST_OR_LINK');
         $form=$d===false?$this->form($r['body'],$share['url'],0):false;
-        if ($d===false && $form===false) return $this->report('UNKNOWN_FORM');
+        if ($d===false && $form===false) { $this->captureFormPage($r,$meta); return $this->report('UNKNOWN_FORM'); }
         if ($meta['name']===false || $meta['size']===false) {
             // Historical single-link checker; optional, no retries, no guessing its response.
             $m=$this->request('https://1fichier.com/check_links.pl',array('links[]'=>$share['url']),true);
@@ -392,8 +600,10 @@ PEM;
                 // Never fetch the possible one-use target from PHP.
                 $d=$this->direct($r['location']); if ($d===false) return $this->report('UNKNOWN_REDIRECT');
             } elseif ($r['code']===200) {
+                $countdown=$this->stopCountdown($r,$share['url'],1); if ($countdown!==false) return $countdown;
                 $d=$this->link($r['body']); if ($d===null) return $this->report('UNKNOWN_DOWNLOAD_HOST_OR_LINK');
                 $form=$d===false?$this->form($r['body'],$share['url'],1):false;
+                if ($d===false && $form===false) $this->captureFormPage($r,$this->metadata($r['body']));
             } else return $this->report('UNEXPECTED_FORM_STATUS');
         }
         if ($d===false) return $this->report('NO_DIRECT_URL');

@@ -98,14 +98,155 @@ foreach(array(
     array($form.$form,'V2-F1_OK_C2_AS-F2_OK_C2_AS')
 ) as $c){
     $h=site(array(response($meta.$c[0])));$r=$h->GetDownloadInfo();
-    check(diag($r,'A2-DIAG-R3-TLS_DEFAULT-UNKNOWN_FORM-')&&diag($r,$c[1])&&count($h->calls)===1&&strlen($r['filename'])<=240&&strpos($r['filename'],'SECRET')===false&&strpos($r['filename'],'AbCd123456')===false,'bounded private form evidence: '.$c[1]);
+    check(diag($r,'A2-DIAG-R5-TLS_DEFAULT-UNKNOWN_FORM-')&&diag($r,$c[1])&&count($h->calls)===1&&strlen($r['filename'])<=240&&strpos($r['filename'],'SECRET')===false&&strpos($r['filename'],'AbCd123456')===false,'bounded private form evidence: '.$c[1]);
 }
 $h=site(array(response($meta.$form),response('<form method="post"><button>Show the download link</button></form>')));$r=$h->GetDownloadInfo();
 check(diag($r,'UNKNOWN_FORM-P1-')&&diag($r,'NO_T_C1_SB')&&count($h->calls)===2,'phase-one rejection distinguished without extra POST');
 $h=site(array(response(str_repeat('<form method="get"><button>Search</button></form>',10).'<form method="post"><input type="hidden" name="privateSECRET" value="privateTOKEN"><button>Download</button></form>')));$r=$h->GetDownloadInfo();
 check(diag($r,'O11-F11-V0-F11_HIDDEN_OTHER_C2_SUB')&&count($h->calls)===1&&strlen($r['filename'])<=240&&strpos(json_encode(array($r,$h->events)),'private')===false,'POST candidates prioritized over unrelated GET forms; no secrets');
 $h=tlsSite(array($e60,response($meta.str_replace('name="adz"','name="secretFIELD"',$form))));$r=$h->GetDownloadInfo();
-check(diag($r,'A2-DIAG-R3-TLS_R46-UNKNOWN_FORM-P0-')&&diag($r,'HIDDEN_OTHER')&&count($h->calls)===2&&!file_exists($h->calls[1]['ca']),'R46 success retained with precise form rejection and no POST');
+check(diag($r,'A2-DIAG-R5-TLS_R46-UNKNOWN_FORM-P0-')&&diag($r,'HIDDEN_OTHER')&&count($h->calls)===2&&!file_exists($h->calls[1]['ca']),'R46 success retained with precise form rejection and no POST');
+// R4: classify the page, not its private contents; no extra HTTP requests.
+function pageResponse($body,$ct='text/html; charset=UTF-8',$ce='') {
+    $r=response($body); $r['content_type']=$ct; $r['content_encoding']=$ce; return $r;
+}
+foreach(array(
+    array('', 'text/html', '', 'K_EMPTY', 'B0-V0'),
+    array(" \t\n", 'text/html', '', 'K_SPACE', 'B3-V0'),
+    array('plain diagnostic text', '', '', 'K_TEXTLIKE', 'CT_NONE'),
+    array('{"message":"PRIVATESECRET"}', 'application/json', '', 'K_JSONLIKE', 'CT_JSON'),
+    array('<!doctype html><html><title>1fichier</title><body><p>Enable JavaScript to download</p><script src="/PRIVATESECRET.js"></script></body></html>', 'text/html; charset=UTF-8', '', 'K_HTML-RF0-A0-S1-I0-BT0-IF0-M00', 'H_JDS'),
+    array('<html><title>Checking your browser</title><script src="/cdn-cgi/challenge-platform/PRIVATESECRET"></script></html>', 'text/html', '', 'K_HTML', 'H_C'),
+    array('<p>Unusual usage detected - downloading blocked</p>', 'text/html', '', 'K_HTML', 'H_R'),
+    array('<p>VPN detected</p>', 'text/html', '', 'K_HTML', 'H_R'),
+    array('<p>Veuillez attendre avant de continuer</p>', 'text/html', '', 'K_HTML', 'H_W'),
+    array('<p>Login to continue</p>', 'text/html', '', 'K_HTML', 'H_L'),
+    array('<p>Maintenance in progress</p>', 'text/html', '', 'K_HTML', 'H_E'),
+    array('<meta http-equiv="refresh" content="0;url=https://evil.test/PRIVATESECRET">', 'text/html', '', 'K_HTML', 'H_M'),
+    array('<script>window.location="https://evil.test/PRIVATESECRET"</script>', 'text/html', '', 'K_HTML-RF0-A0-S1', 'H_N'),
+    array('<script>document.write("<form>PRIVATESECRET</form>")</script>', 'text/html', '', 'K_HTML-RF1-A0-S1', 'H_N'),
+    array('<!-- <form>PRIVATESECRET</form> -->', 'text/html', '', 'RF1-A0-S0', 'O0-F0-NO_FORM'),
+    array('<html><a href="/PRIVATESECRET">Download options</a><button>Continue</button><input type="text"><iframe src="/PRIVATESECRET"></iframe></html>', 'application/xhtml+xml', 'identity', 'RF0-A1-S0-I1-BT1-IF1', 'CT_XHTML-ENC_IDENTITY'),
+    array($meta, 'text/html', '', 'M11', 'RF0'),
+    array('<p>PRIVATESECRET</p>', 'text/PRIVATESECRET', 'PRIVATESECRET', 'CT_OTHER-ENC_OTHER', 'H_NONE'),
+    array(str_repeat('<a>z</a>',110), 'text/html', '', 'A99', 'H_NONE'),
+    array('<form method="post">', 'text/html', '', 'O1-F0-UNCLOSED', 'RF1')
+) as $c) {
+    $h=site(array(pageResponse($c[0],$c[1],$c[2]))); $r=$h->GetDownloadInfo();
+    check(diag($r,'A2-DIAG-R5-TLS_DEFAULT-UNKNOWN_FORM-')&&diag($r,$c[3])&&diag($r,$c[4])&&diag($r,'HTTP_200-B')&&count($h->calls)===1&&strlen($r['filename'])<=240&&strpos(json_encode(array($r,$h->events)),'PRIVATESECRET')===false,'bounded page profile: '.$c[3].' / '.$c[4]);
+}
+$h=site(array(pageResponse("\x1f\x8b\xff",'text/html','gzip')));$r=$h->GetDownloadInfo();
+check(diag($r,'INVALID_PAGE_ENCODING')&&diag($r,'B3-VX-RXX-CLX-CT_HTML-ENC_GZIP-K_NON_UTF8')&&count($h->calls)===1,'invalid encoded body reported without decoding or new request');
+$h=tlsSite(array($e60,pageResponse('<html><p>1fichier download options</p></html>')));$r=$h->GetDownloadInfo();
+check(diag($r,'A2-DIAG-R5-TLS_R46-UNKNOWN_FORM-P0-O0-F0-NO_FORM-HTTP_200')&&diag($r,'H_DS')&&count($h->calls)===2&&!file_exists($h->calls[1]['ca']),'R3 NAS-shaped case: R46 and P0 profile; no POST');
+$h=site(array(response($meta.$form),pageResponse('<p>Download options</p>')));$r=$h->GetDownloadInfo();
+check(diag($r,'UNKNOWN_FORM-P1-O0-F0-NO_FORM-HTTP_200')&&count($h->calls)===2,'second-stage missing form profile, no additional POST');
+$h=site(array(response($meta.$form),response($form2),pageResponse('<p>Download options</p>')));$r=$h->GetDownloadInfo();
+check(diag($r,'NO_DIRECT_URL-P1-O0-F0-NO_FORM-HTTP_200')&&count($h->calls)===3,'final missing direct link profile, no third POST');
+$h=site(array(pageResponse(str_repeat('x',Syno1FichierSiteDiag::MAX_BODY))));$r=$h->GetDownloadInfo();
+check(diag($r,'B524288-V524288')&&strlen($r['filename'])<=240&&count($h->calls)===1,'maximum bounded body and filename');
+$h=site(array(pageResponse('<p>VPN detected</p> <script>window.location="https://evil.test/PRIVATESECRET"</script><meta http-equiv="refresh" content="0;url=/PRIVATESECRET"><p>wait login maintenance download 1fichier enable javascript captcha</p>')));$r=$h->GetDownloadInfo();
+check(diag($r,'H_CRWJLEDSMN')&&strlen($r['filename'])<=240&&count($h->calls)===1&&strpos($r['filename'],'PRIVATESECRET')===false,'all fixed hints bounded and do not trigger follow-up requests');
+// R4 browser-observed countdown layout: entirely synthetic markup and IDs.
+$timerJs='<script>var ct = 60; function tick(){ if(ct > 0){ ct--; setTimeout(tick,1000); } else { $("#dlw").removeAttr("disabled"); $("#f1").submit(); } }</script>';
+$timerForm='<form id="f1" method="post" action="https://1fichier.com/?AbCd123456"><span class="tier-name">Synthetic &amp; file.zip</span><span class="tier-feat">4.55 GB</span><input type="checkbox" name="dl_no_ssl"><input type="checkbox" name="dlinline"><button id="dlw" disabled>Free download</button></form>';
+$timed=$timerJs.$timerForm;
+$h=site(array(pageResponse($timed)));$r=$h->GetDownloadInfo();
+check(diag($r,'COUNTDOWN_S60_P0')&&diag($r,'M11')&&diag($r,'RF1')&&count($h->calls)===1&&$h->calls[0][1]===null,'observed countdown form stops before any POST; tier metadata recognized');
+$h=site(array(pageResponse(str_replace('var ct = 60;','var ct = 75;',$timed))));$r=$h->GetDownloadInfo();
+check(diag($r,'COUNTDOWN_S75_P0')&&count($h->calls)===1,'countdown comes from page, not fixed 60 seconds');
+foreach(array(
+    str_replace('var ct = 60;','var ct = 0;',$timed),
+    str_replace('var ct = 60;','var ct = 999999;',$timed),
+    str_replace('var ct = 60;','var ct = other();',$timed),
+    str_replace('disabled>Free download','>Free download',$timed),
+    str_replace('id="f1"','id="other"',$timed),
+    str_replace('id="dlw"','id="other"',$timed),
+    str_replace('method="post"','method="get"',$timed),
+    str_replace('?AbCd123456','?DifferentID123',$timed),
+    str_replace('https://1fichier.com/','https://evil.test/',$timed),
+    $timed.$timerForm, $timerJs.$timed,
+    $timerJs.$meta.$form
+) as $html) {
+    $h=site(array(pageResponse($html)));$r=$h->GetDownloadInfo();
+    check(diag($r,'COUNTDOWN_LAYOUT_OTHER_P0')&&count($h->calls)===1,'ambiguous countdown layout never posts');
+}
+$h=site(array(pageResponse(str_replace('Synthetic &amp; file.zip','../privateSECRET',$timed))));$r=$h->GetDownloadInfo();
+check(diag($r,'COUNTDOWN_S60_P0')&&diag($r,'M01')&&strpos($r['filename'],'privateSECRET')===false&&count($h->calls)===1,'unsafe countdown filename never leaves diagnostic');
+$h=site(array(pageResponse(str_replace('4.55 GB','unknown',$timed))));$r=$h->GetDownloadInfo();
+check(diag($r,'COUNTDOWN_S60_P0')&&diag($r,'M10')&&count($h->calls)===1,'countdown metadata size is diagnostic only');
+$h=site(array(pageResponse($timed.'<p>You must wait 30 minutes</p>')));$r=$h->GetDownloadInfo();
+check(diag($r,'WAIT_REQUIRED_S1800')&&count($h->calls)===1,'site restriction takes precedence over countdown');
+$h=site(array(pageResponse($timed.'<div class="g-recaptcha"></div>')));$r=$h->GetDownloadInfo();
+check(diag($r,'CAPTCHA_REQUIRED')&&count($h->calls)===1,'captcha takes precedence over countdown');
+$h=site(array(response($meta.$form),pageResponse($timed)));$r=$h->GetDownloadInfo();
+check(diag($r,'COUNTDOWN_S60_P1')&&count($h->calls)===2,'post-response countdown also stops before another POST');
+$h=tlsSite(array($e60,pageResponse($timed)));$r=$h->GetDownloadInfo();
+check(diag($r,'A2-DIAG-R5-TLS_R46-COUNTDOWN_S60_P0')&&count($h->calls)===2&&$h->calls[1]['post']===null&&!file_exists($h->calls[1]['ca']),'verified TLS fallback and countdown stop preserved');
+$rr=pageResponse('');$rr['received_bytes']=13343.0;$rr['content_length']='13343';$h=site(array($rr));$r=$h->GetDownloadInfo();
+check(diag($r,'B0-V0-RX13343-CL13343')&&diag($r,'K_EMPTY')&&count($h->calls)===1,'received bytes and callback body mismatch observable');
+$rr=pageResponse('plain text','text/html','gzip');$rr['received_bytes']=30.0;$rr['content_length']='30';$h=site(array($rr));$r=$h->GetDownloadInfo();
+check(diag($r,'B10-V10-RX30-CL30-CT_HTML-ENC_GZIP')&&count($h->calls)===1,'decoded and transport lengths reported separately');
+foreach(array(array('SECRET','PRIVATESECRET'),array(INF,'99999999'),array(-1,'-1')) as $pair){
+    $rr=pageResponse('');$rr['received_bytes']=$pair[0];$rr['content_length']=$pair[1];$h=site(array($rr));$r=$h->GetDownloadInfo();
+    check(diag($r,'RXX-CLX')&&strpos($r['filename'],'SECRET')===false&&count($h->calls)===1,'invalid transfer length suppressed');
+}
+// R5: synthetic request metadata only; raw headers never reach reports.
+class RequestTest extends SiteTest {
+    public function inspect($url,$post,$effective,$header,$ua,$source) { return $this->inspectRequest($url,$post,$effective,$header,$ua,$source); }
+}
+$u='https://1fichier.com/?AbCd123456&af=12345';
+$target='/?AbCd123456&af=12345';
+$ua='Synthetic-User-Agent-PRIVATESECRET';
+$hdr="GET $target HTTP/1.1\r\nHost: 1fichier.com\r\nUser-Agent: $ua\r\n\r\n";
+$h=new RequestTest($u,'','',array());
+foreach(array(
+    array($u,$hdr,'DS','E1-Q1-H1-UA_DS-CK0',false),
+    array($u,$hdr,'FB','E1-Q1-H1-UA_FB-CK0',false),
+    array($u,str_replace('HTTP/1.1','HTTP/2',$hdr),'DS','E1-Q1-H1-UA_DS-CK0',false),
+    array($u,str_replace("\r\n\r\n","\r\nCookie: PRIVATECOOKIE=SECRETVALUE\r\n\r\n",$hdr),'DS','E1-Q1-H1-UA_DS-CK1',false),
+    array($u,str_replace('1fichier.com','1FICHIER.COM:443',$hdr),'DS','E1-Q1-H1-UA_DS-CK0',false),
+    array('https://1fichier.com/',$hdr,'DS','E0-Q1-H1-UA_DS-CK0',true),
+    array($u,str_replace($target,'/',$hdr),'DS','E1-Q0-H1-UA_DS-CK0',true),
+    array($u,str_replace('GET ','POST ',$hdr),'DS','E1-Q0-H1-UA_DS-CK0',true),
+    array($u,str_replace('Host: 1fichier.com','Host: foreign.test',$hdr),'DS','E1-Q1-H0-UA_DS-CK0',true),
+    array($u,str_replace('Host: 1fichier.com',"Host: 1fichier.com\r\nHost: foreign.test",$hdr),'DS','E1-Q1-H0-UA_DS-CK0',true),
+    array($u,str_replace($ua,'UNEXPECTEDSECRET',$hdr),'DS','E1-Q1-H1-UA_OTHER-CK0',false),
+    array($u,str_replace("User-Agent: $ua\r\n",'',$hdr),'DS','E1-Q1-H1-UA_X-CK0',false),
+    array($u,str_replace("Host: 1fichier.com\r\n",'',$hdr),'DS','E1-Q1-HX-UA_DS-CK0',false),
+    array($u,'unrecognized PRIVATESECRET','DS','E1-QX-HX-UA_X-CKX',false),
+    array(null,null,'DS','EX-QX-HX-UA_X-CKX',false),
+    array($u,str_repeat('x',32769),'DS','E1-QX-HX-UA_X-CKX',false)
+) as $c) {
+    $v=$h->inspect($u,false,$c[0],$c[1],$ua,$c[2]);
+    check($v['code']===$c[3]&&$v['mismatch']===$c[4]&&strpos(json_encode($v),'SECRET')===false&&strpos(json_encode($v),'AbCd123456')===false,'fixed request evidence: '.$c[3]);
+}
+foreach(array(
+    array('<option value="/?AbCd123456&amp;lg=en">English</option>','ID1-LG_S'),
+    array('<option value="/?Other12345&amp;lg=en">English</option>','ID0-LG_O'),
+    array('<option value="/?AbCd123456&amp;lg=en">English</option><option value="/?Other12345&amp;lg=fr">French</option>','ID1-LG_M'),
+    array('<p>AbCd123456</p>','ID1-LG_N'),
+    array('<p>PrefixAbCd123456Suffix</p>','ID0-LG_N'),
+    array('<option value="https://evil.test/?AbCd123456&amp;lg=en">English</option>','ID1-LG_N'),
+    array('<p>PRIVATESECRET</p>','ID0-LG_N')
+) as $c) {
+    $rr=pageResponse($c[0]);$rr['request_evidence']='E1-Q1-H1-UA_DS-CK0';$rr['cookie']=true;
+    $h=site(array($rr),$u);$r=$h->GetDownloadInfo();
+    check(diag($r,'E1-Q1-H1-UA_DS-CK0-SC1-'.$c[1].'-LP0')&&count($h->calls)===1&&strlen($r['filename'])<=240&&strpos(json_encode(array($r,$h->events)),'AbCd123456')===false&&strpos(json_encode(array($r,$h->events)),'PRIVATESECRET')===false,'response association fixed code: '.$c[1]);
+}
+$rr=response($meta.$form);$rr['request_evidence']='E1-Q0-H1-UA_DS-CK0';$rr['request_mismatch']=true;
+$h=site(array($rr),$u);$r=$h->GetDownloadInfo();check(diag($r,'REQUEST_MISMATCH')&&diag($r,'Q0')&&count($h->calls)===1,'mismatched actual request stops before POST');
+$rr=response('<p>PRIVATESECRET</p>');$rr['request_evidence']='PRIVATESECRET';$h=site(array($rr),$u);$r=$h->GetDownloadInfo();check(diag($r,'EX-QX-HX-UA_X-CKX')&&strpos($r['filename'],'PRIVATESECRET')===false,'unrecognized transport diagnostic suppressed');
+foreach(array('https://1fichier.com/?AbCd123456&lg=en','https://1fichier.com/?AbCd123456&af=12345&lg=en') as $lu) {
+    $h=site(array(pageResponse($timed)),$lu);$r=$h->GetDownloadInfo();
+    check(diag($r,'COUNTDOWN_S60_P0')&&diag($r,'LP1')&&count($h->calls)===1&&$h->calls[0][0]===$lu&&$h->calls[0][1]===null,'explicit English query preserved and countdown remains read-only');
+    $h=site(array(pageResponse($meta.$form)),$lu);$r=$h->GetDownloadInfo();check(diag($r,'LANGUAGE_PROBE')&&diag($r,'LP1')&&count($h->calls)===1,'language probe cannot POST even on known legacy form');
+    $h=site(array(pageResponse($meta.$anchor)),$lu);$r=$h->GetDownloadInfo();check(diag($r,'LANGUAGE_PROBE')&&count($h->calls)===1,'language probe cannot hand off site direct link');
+    $h=site(array(response('',429,'','60')),$lu);$r=$h->GetDownloadInfo();check(diag($r,'WAIT_REQUIRED_S60')&&count($h->calls)===1,'language probe honors service wait; no alternate request');
+}
+foreach(array('&lg=fr','&lg=EN','&lg=en&lg=en','&lg=en&af=123','&af=123&lg=en&other=1','&lg=en#x','&lg=en&auth=1') as $tail) {
+    $h=site(array(),'https://1fichier.com/?AbCd123456'.$tail);$r=$h->GetDownloadInfo();check(isset($r['error'])&&count($h->calls)===0,'reject unsupported/repeated language or other query');
+}
 // Confirm framework constants rather than hard-coded fallback keys.
 define('DOWNLOAD_URL','DS_URL');define('DOWNLOAD_FILENAME','DS_FILENAME');define('DOWNLOAD_ISPARALLELDOWNLOAD','DS_PARALLEL');define('INFO_NAME','DS_NAME');
 $h=new SiteTest('https://1fichier.com/?AbCd123456','','',array('DS_NAME'=>'diag'));$h->responses=array(response($meta.$form),response($anchor));$r=$h->GetDownloadInfo();check($r['DS_URL']===$link&&$r['DS_PARALLEL']===0&&$r['DS_NAME']==='diag','uses injected DSM constant keys and host name');
