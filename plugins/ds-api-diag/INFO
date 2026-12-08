@@ -1,0 +1,10 @@
+{
+  "name": "ds-api-diag",
+  "hostprefix": "ds-api-diag.invalid",
+  "displayname": "DS API and Retry Diagnostic A1 L1",
+  "version": "0.0.1",
+  "authentication": "no",
+  "module": "host.php",
+  "class": "SynoDSApiDiag",
+  "description": "Temporary credential-free loopback API and synthetic retry lifecycle probe."
+}
